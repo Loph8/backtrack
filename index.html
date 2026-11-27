@@ -1,0 +1,1146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>backtrack</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000'/%3E%3Cpath d='M6 24C14 24 12 10 24 8M13 19C18 20 20 22 26 22' stroke='%23fff' stroke-width='1.5' fill='none'/%3E%3Ccircle cx='24' cy='8' r='3.5' fill='%23f59ad9'/%3E%3Ccircle cx='26' cy='22' r='3.5' fill='%233fe08a'/%3E%3Ccircle cx='6' cy='24' r='3' fill='%236fe6fa'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#fcfcfd; --panel:#ffffff; --ink:#15161a; --muted:#676a73; --line:#e4e5ea; --field:#f3f4f7; --danger:#b3261e;
+  --c0:#4f7f0b; --c1:#0a6a9c; --c2:#b9467f; --c3:#a86b00; --c4:#d1481a; --c5:#1d7f96; --c6:#8c2a48; --c7:#6a4fa8;
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#000000; --panel:#0c0d10; --ink:#f4f4f6; --muted:#9a9ca6; --line:#23252c; --field:#16171c; --danger:#ff8a80;
+  --c0:#3fe08a; --c1:#6c7bff; --c2:#f59ad9; --c3:#f3ee85; --c4:#ff5a33; --c5:#6fe6fa; --c6:#ffa53a; --c7:#b98cff;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 "Avenir Next",Avenir,-apple-system,"Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+#app{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:100%}
+#stage{position:relative;overflow:hidden;min-height:0}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+#side{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:18px 22px 40px;min-height:0}
+
+#head{position:absolute;left:26px;top:20px;pointer-events:none}
+#head>*{pointer-events:auto}
+h1{font-size:26px;line-height:1;margin:0;font-weight:700;letter-spacing:-.02em}
+h1 b{color:var(--c0)}
+.bar{display:flex;width:200px;height:5px;margin:12px 0 0}
+.bar i{flex:1}
+
+h2{font-size:19px;margin:0 0 12px;letter-spacing:-.01em;font-weight:600}
+.label{display:block;font-size:13px;color:var(--muted);margin:12px 0 6px}
+.text{width:100%;background:var(--field);border:1px solid transparent;border-radius:10px;padding:12px 13px}
+.text:focus{border-color:var(--ink);outline:none}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+#times{display:grid;grid-template-columns:repeat(6,1fr) 1.6fr;gap:5px}
+#times .chip,#times input{padding:5px 2px;width:100%;min-width:0;text-align:center}
+#again .chip,#goals .chip{padding:4px 11px;min-height:32px;font-size:14px}
+.chip{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--line);border-radius:999px;padding:6px 11px;min-height:34px;max-width:100%}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip:hover{border-color:var(--muted)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip.ghost{border-style:dashed;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--g)}
+input.other{width:80px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:none;min-height:34px}
+input.other.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.primary{width:100%;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px;font-weight:600;margin-top:10px;min-height:44px}
+.primary kbd{font:inherit;font-weight:400;opacity:.6;margin-left:6px}
+.link{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.link:hover{color:var(--ink)}
+.row{display:flex;gap:8px;align-items:center}
+#err{color:var(--danger);font-size:13px;margin:8px 0 0}
+#err:empty{margin:0}
+.flag{outline:2px solid var(--danger);outline-offset:5px;border-radius:8px}
+#newGoal{margin-top:8px}
+
+#dayHead{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--line);margin-top:18px;padding-top:14px}
+#dayHead h2{margin:0}
+#dayTotal{color:var(--muted);font-variant-numeric:tabular-nums}
+ul{list-style:none;margin:8px 0 0;padding:0}
+.item{display:flex;gap:11px;align-items:center;width:100%;text-align:left;padding:10px 4px;border-bottom:1px solid var(--line)}
+.item:hover{background:var(--field)}
+.item .what{flex:1;min-width:0;overflow-wrap:anywhere}
+.item small{display:block;color:var(--muted)}
+.item .dur{font-variant-numeric:tabular-nums;white-space:nowrap}
+.empty{color:var(--muted);margin:12px 0 0}
+
+.total{font-size:clamp(34px,4vw,52px);line-height:1.05;margin:16px 0 0;font-weight:500;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sub{margin:2px 0 10px;color:var(--muted);font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--panel)}
+.seg button{padding:4px 12px;border-radius:999px;font-size:13px;color:var(--muted);min-height:28px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+#tools{position:absolute;right:18px;top:18px;display:flex;gap:8px;justify-content:flex-end}
+.tool{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 13px;font-size:13px;min-height:36px}
+.tool:hover{border-color:var(--muted)}
+#labels{position:absolute;inset:0;pointer-events:none}
+.node{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);text-align:center;font-size:13px;line-height:1.25;padding:4px 9px;border-radius:9px;background:color-mix(in srgb,var(--bg) 78%,transparent);max-width:160px;white-space:nowrap}
+.node b{display:block;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.node b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--g);margin-right:6px}
+.node span{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.node:hover{background:var(--field)}
+#hint{position:absolute;left:0;right:0;bottom:56px;text-align:center;color:var(--muted);pointer-events:none;padding:0 20px;margin:0}
+#legend{position:absolute;left:26px;bottom:16px;color:var(--muted);font-size:12px;margin:0;pointer-events:none}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:8px;padding:6px 10px;font-size:13px;max-width:230px;z-index:5;transform:translate(-50%,calc(-100% - 12px))}
+#history h2{margin:14px 0 2px;overflow-wrap:anywhere}
+#history h3{font-size:13px;font-weight:600;color:var(--muted);margin:18px 0 0;display:flex;justify-content:space-between}
+.meter{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin-top:10px;font-size:14px}
+.meter i{grid-column:1/-1;height:4px;border-radius:2px;background:var(--g);width:var(--w);min-width:3px}
+#replayBox{position:absolute;left:26px;top:92px;width:210px;pointer-events:none;max-height:calc(100% - 110px);overflow:hidden}
+#replayBox>*{pointer-events:auto}
+#pause{display:block;margin-top:8px}
+#clock{font:500 30px/1.15 ui-monospace,"SF Mono",Menlo,monospace;margin:0 0 10px;letter-spacing:-.03em}
+#dayStory{list-style:none;margin:14px 0 0;padding:0;font-size:13px;color:var(--muted)}
+#dayStory li{padding:3px 0;overflow-wrap:anywhere}
+#stage.replay .total,#stage.replay .sub,#stage.replay #range,#stage.replay #legend{display:none}
+.node.still{pointer-events:none;background:none}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 18px;display:flex;gap:16px;align-items:center;z-index:30;max-width:calc(100vw - 24px);box-shadow:0 8px 30px #0004}
+#toast button{font-weight:700;text-decoration:underline;color:inherit}
+
+@media (max-width:880px){
+  body{height:auto}
+  #app{display:block;height:auto}
+  #stage{height:62vh;min-height:430px}
+  #stage.replay{height:70vh}
+  #toast{top:10px;bottom:auto;width:max-content}
+  #side{border-left:0;border-top:1px solid var(--line);overflow:visible;padding:18px 16px 90px}
+  #head{left:16px;top:14px}
+  #tools{right:10px;top:10px}
+  #legend{display:none}
+  #replayBox{left:16px;top:56px;width:auto;right:16px}
+  #clock{font-size:20px;margin-bottom:6px}
+  #pause{display:inline-block;margin:0 0 0 6px}
+  #dayStory{display:none}
+  .total{font-size:28px;margin-top:8px}
+  .sub{margin-bottom:6px}
+  .bar{width:120px;margin-top:8px}
+  .node{font-size:11px;max-width:104px;padding:2px 5px}
+  .node span{font-size:10px}
+  .text,input.other{font-size:16px}
+  .primary kbd{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <main id="stage">
+    <canvas id="map" role="img" aria-label="Neuron map of your goals and the time spent on them"></canvas>
+    <div id="labels"></div>
+    <header id="head">
+      <h1>backtrack<b>.</b></h1>
+      <div class="bar" aria-hidden="true"><i style="background:var(--c4)"></i><i style="background:var(--c3)"></i><i style="background:var(--c2)"></i><i style="background:var(--c1)"></i><i style="background:var(--c5)"></i><i style="background:var(--c0)"></i></div>
+      <p class="total" id="total">0m</p>
+      <p class="sub" id="sub"></p>
+      <div class="seg" id="range" role="group" aria-label="Time range on the map">
+        <button type="button" data-r="all" aria-pressed="true">All time</button>
+        <button type="button" data-r="week">7 days</button>
+        <button type="button" data-r="day" id="rangeDay">Today</button>
+      </div>
+    </header>
+    <div id="tools">
+      <button type="button" class="tool" id="play">▶ Replay</button>
+      <button type="button" class="tool" id="theme">Dark</button>
+    </div>
+    <div id="replayBox" hidden>
+      <p id="clock" aria-live="off"></p>
+      <div class="seg" id="speed" role="group" aria-label="Replay speed">
+        <button type="button" data-ms="2800">Slow</button>
+        <button type="button" data-ms="1600" aria-pressed="true">Medium</button>
+        <button type="button" data-ms="800">Fast</button>
+      </div>
+      <button type="button" class="tool" id="pause">Pause</button>
+      <ul id="dayStory"></ul>
+    </div>
+    <p id="hint" hidden></p>
+    <p id="legend">Each synapse dot is <span id="unit">15 minutes</span> · ★ accomplishments glow · click a dot to edit it</p>
+    <div id="tip" hidden></div>
+  </main>
+
+  <aside id="side">
+    <p id="warn" role="alert" style="color:var(--danger);margin:0 0 12px" hidden></p>
+    <form id="form" autocomplete="off" novalidate>
+      <h2 id="formTitle">What did you do today?</h2>
+      <div id="againWrap"><span class="label" style="margin-top:0">Did it again? One tap logs it.</span><div class="chips" id="again"></div></div>
+      <label class="sr" for="what">What did you do?</label>
+      <input class="text" id="what" maxlength="120" placeholder="e.g. went for a run" enterkeyhint="done">
+
+      <span class="label">How long?</span>
+      <div class="chips" id="times"></div>
+
+      <span class="label">Toward which goal?</span>
+      <div class="chips" id="goals"></div>
+      <div class="row" id="newGoal" hidden>
+        <input class="text" id="goalName" maxlength="40" placeholder="Name your goal, e.g. Get fit" aria-label="New goal name">
+        <button type="button" class="chip" id="goalAdd">Add</button>
+      </div>
+
+      <span class="label">When?</span>
+      <div class="chips" id="when">
+        <button type="button" class="chip" data-day="0">Today</button>
+        <button type="button" class="chip" data-day="1">Yesterday</button>
+        <input type="date" class="other" id="date" aria-label="Another date" style="width:150px">
+      </div>
+      <p class="label" id="lateNote" style="margin:7px 0 0" hidden>It's past midnight, so Yesterday is picked.</p>
+
+      <div class="chips" style="margin-top:10px">
+        <button type="button" class="chip" id="win" aria-pressed="false">★ Mark as an accomplishment</button>
+      </div>
+      <p id="err" role="alert"></p>
+      <button class="primary" id="submit">Log it <kbd>↵</kbd></button>
+      <div class="row" id="editRow" style="justify-content:space-between;margin-top:12px" hidden>
+        <button type="button" class="link" id="cancelEdit">Cancel</button>
+        <button type="button" class="link" id="del" style="color:var(--danger)">Delete this entry</button>
+      </div>
+    </form>
+
+    <section id="day">
+      <div id="dayHead"><h2 id="dayName">Today</h2><span id="dayTotal"></span></div>
+      <ul id="list"></ul>
+      <p style="margin:14px 0 0"><button type="button" class="link" id="allHistory">All history and backup</button></p>
+    </section>
+
+    <section id="history" hidden></section>
+  </aside>
+</div>
+<div id="toast" role="status" hidden><span id="toastText"></span><button id="undo">Undo</button></div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const KEY = 'backtrack.v1';
+const NCOL = 8;
+const TIMES = [15, 30, 45, 60, 120, 180];
+const STARTERS = ['Health', 'Learning', 'Career', 'People I love'];
+
+/* ---------- dates, durations ---------- */
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const daysAgo = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return iso(d); };
+const asDate = s => new Date(s + 'T12:00:00');
+function dayLabel(s) {
+  if (s === daysAgo(0)) return 'Today';
+  if (s === daysAgo(1)) return 'Yesterday';
+  const d = asDate(s), opt = { weekday: 'short', month: 'short', day: 'numeric' };
+  if (d.getFullYear() !== new Date().getFullYear()) opt.year = 'numeric';
+  return d.toLocaleDateString('en-US', opt);
+}
+function fmt(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+}
+/* "1h30", "1.5 hours", "90m", "45 min", "2h" -> minutes */
+const DUR = /\b(?:for\s+)?(?:(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)(?:\s*(?:and\s+)?(\d{1,2})(?:\s*(?:minutes?|mins?|m))?)?|(\d+)(?:\s*(?:minutes?|mins?)|m))(?![a-z0-9])/i;
+function takeDuration(text) {
+  const m = text.match(DUR);
+  if (!m) return { min: 0, rest: text.trim() };
+  const min = m[3] ? +m[3] : Math.round(+m[1] * 60) + (+m[2] || 0);
+  const rest = (text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)).replace(/\s+/g, ' ').replace(/^[\s,\-–:]+|[\s,\-–:]+$/g, '');
+  return { min, rest };
+}
+/* the "other" box also accepts a bare number: under 10 means hours, else minutes */
+function readOther(v) {
+  v = v.trim();
+  if (!v) return 0;
+  if (/^\d+:\d\d$/.test(v)) { const [h, m] = v.split(':'); return +h * 60 + +m; }
+  if (/^\d+(\.\d+)?$/.test(v)) return Math.round(+v < 10 ? +v * 60 : +v);
+  const r = takeDuration(v);
+  return r.rest ? 0 : r.min;
+}
+
+/* ---------- storage ---------- */
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const blank = () => ({ v: 1, goals: [], entries: [] });
+function clean(raw) {
+  if (!raw || !Array.isArray(raw.goals) || !Array.isArray(raw.entries)) throw new Error('not backtrack data');
+  const goals = raw.goals.filter(g => g && g.id && typeof g.name === 'string')
+    .map(g => ({ id: String(g.id), name: g.name.slice(0, 40), color: Math.abs(g.color | 0) % NCOL }));
+  const ids = new Set(goals.map(g => g.id));
+  const entries = raw.entries.filter(e => e && ids.has(String(e.goalId)) && /^\d{4}-\d\d-\d\d$/.test(e.date))
+    .map(e => ({ id: String(e.id || uid()), goalId: String(e.goalId), title: String(e.title || '').slice(0, 120),
+      min: Math.max(0, Math.min(1440, e.min | 0)), win: !!e.win, date: e.date, ts: +e.ts || Date.now() }));
+  return { v: 1, goals, entries };
+}
+let data = blank(), saveBroken = false, loadProblem = '';
+function load() {
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); if (raw) data = clean(JSON.parse(raw)); }
+  catch (err) {
+    console.warn('backtrack: could not read saved data', err);
+    loadProblem = raw ? 'Your saved data could not be read. A copy was kept under "backtrack.v1.damaged".' : 'This browser is blocking storage, so nothing will be saved.';
+    try { if (raw) localStorage.setItem(KEY + '.damaged', raw); } catch (_) {}
+  }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); saveBroken = false; }
+  catch (err) { saveBroken = true; console.error('backtrack: save failed', err); }
+}
+const goalById = id => data.goals.find(g => g.id === id);
+const colorVar = g => `var(--c${g.color})`;
+
+/* ---------- composer ---------- */
+const draft = { goalId: null, min: 0, date: null, win: false, editing: null, pickedGoal: false, pickedTime: false };
+
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v;
+    else if (k.startsWith('on')) n[k] = v; else n.setAttribute(k, v);
+  }
+  n.append(...kids);
+  return n;
+}
+const dotFor = g => el('i', { class: 'dot', style: `--g:${colorVar(g)}` });
+
+/* before 4am you are still logging the day that just ended */
+const defaultDate = () => daysAgo(new Date().getHours() < 4 ? 1 : 0);
+
+function renderTimes() {
+  const other = readOtherActive();
+  keepFocus($('#times'), [...TIMES.map(t => el('button', {
+    type: 'button', class: 'chip', 'aria-pressed': String(draft.min === t && !other), text: fmt(t),
+    onclick: () => { draft.min = draft.min === t ? 0 : t; draft.pickedTime = !!draft.min; if (otherEl) otherEl.value = ''; renderTimes(); clearError(); }
+  })), otherBox()]);
+}
+function readOtherActive() { const o = $('#other'); return !!(o && o.value.trim()); }
+let otherEl;
+function otherBox() {
+  if (!otherEl || !otherEl.isConnected) {
+    otherEl = el('input', { class: 'other', id: 'other', inputmode: 'text', placeholder: 'other…', 'aria-label': 'Other duration, like 20m or 2h30', maxlength: '8' });
+    otherEl.oninput = () => {
+      draft.min = readOther(otherEl.value); draft.pickedTime = !!otherEl.value;
+      for (const b of $('#times').querySelectorAll('button')) b.setAttribute('aria-pressed', 'false');
+      otherEl.classList.toggle('on', draft.min > 0); clearError();
+    };
+  }
+  if (draft.min && !TIMES.includes(draft.min) && !otherEl.value) otherEl.value = fmt(draft.min).replace(' ', '');
+  otherEl.classList.toggle('on', !!otherEl.value && draft.min > 0);
+  return otherEl;
+}
+
+function renderGoals() {
+  const chips = data.goals.map(g => el('button', {
+    type: 'button', class: 'chip', 'aria-pressed': String(draft.goalId === g.id),
+    onclick: () => { draft.goalId = g.id; draft.pickedGoal = true; $('#newGoal').hidden = true; renderGoals(); clearError(); }
+  }, dotFor(g), el('span', { text: g.name })));
+  if (data.goals.length < 3) chips.push(...STARTERS.filter(name => !data.goals.some(g => g.name.toLowerCase() === name.toLowerCase())).map(name => el('button', {
+    type: 'button', class: 'chip ghost', text: '+ ' + name, onclick: () => addGoal(name)
+  })));
+  chips.push(el('button', { type: 'button', class: 'chip ghost', text: '+ New goal', onclick: () => { $('#newGoal').hidden = false; $('#goalName').focus(); } }));
+  keepFocus($('#goals'), chips);
+}
+/* redrawing chips must not drop keyboard focus, or Enter stops working */
+function keepFocus(box, kids) {
+  const i = [...box.children].indexOf(document.activeElement);
+  box.replaceChildren(...kids);
+  if (i >= 0) box.children[Math.min(i, box.children.length - 1)].focus({ preventScroll: true });
+}
+
+function addGoal(name) {
+  name = name.trim().replace(/\s+/g, ' ');
+  if (!name) { $('#goalName').focus(); return; }
+  let g = data.goals.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!g) {
+    const used = data.goals.map(x => x.color);
+    let color = 0;
+    while (used.includes(color) && color < NCOL) color++;
+    g = { id: uid(), name, color: color < NCOL ? color : data.goals.length % NCOL };
+    data.goals.push(g); save();
+  }
+  draft.goalId = g.id; draft.pickedGoal = true;
+  $('#goalName').value = ''; $('#newGoal').hidden = true;
+  clearError(); renderAll();
+}
+
+function setDate(s) {
+  draft.date = s;
+  for (const b of $('#when').querySelectorAll('button')) b.setAttribute('aria-pressed', String(s === daysAgo(+b.dataset.day)));
+  // rewriting the field while someone types in it restarts the digit they are on
+  if ($('#date').value !== s) $('#date').value = s;
+  if ($('#date').max !== daysAgo(0)) $('#date').max = daysAgo(0);
+  $('#lateNote').hidden = !(new Date().getHours() < 4 && s === daysAgo(1) && !draft.editing);
+  $('#date').classList.toggle('on', s !== daysAgo(0) && s !== daysAgo(1));
+  if (!draft.editing) $('#formTitle').textContent = s === daysAgo(0) ? 'What did you do today?' : s === daysAgo(1) ? 'What did you do yesterday?' : `What did you do ${dayLabel(s)}?`;
+  renderDay(); renderAgain();
+  $('#rangeDay').textContent = dayLabel(s);
+  if (map.range === 'day') map.update();
+}
+
+/* guess the goal (and usual time) from what you've typed before */
+const words = s => s.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [];
+const STOP = new Set(['the', 'and', 'for', 'with', 'went', 'did', 'some', 'was', 'had', 'got', 'about', 'from']);
+function guess(title) {
+  const w = words(title).filter(x => !STOP.has(x));
+  if (!w.length) return null;
+  const low = title.trim().toLowerCase();
+  let best = null, score = 0;
+  for (const e of data.entries) {
+    const ew = new Set(words(e.title));
+    let s = w.filter(x => ew.has(x)).length;
+    if (e.title.toLowerCase() === low) s += 10;
+    if (s && s >= score) { score = s; best = { goalId: e.goalId, min: e.min, exact: e.title.toLowerCase() === low }; }
+  }
+  if (best) return best;
+  const g = data.goals.find(g => words(g.name).some(x => !STOP.has(x) && w.includes(x)));
+  return g ? { goalId: g.id } : null;
+}
+
+$('#what').addEventListener('input', () => {
+  const { min, rest } = takeDuration($('#what').value);
+  if (draft.editing) return;
+  const g = guess(rest);
+  // anything not picked by hand follows the text, so an old guess never sticks
+  if (!draft.pickedGoal) draft.goalId = g ? g.goalId : null;
+  if (min) draft.pickedTime = false;
+  if (!draft.pickedTime) { draft.min = min || (g && g.exact && g.min) || 0; if (otherEl) otherEl.value = ''; }
+  renderTimes(); renderGoals(); clearError();
+});
+
+function clearError() { $('#err').textContent = ''; for (const n of document.querySelectorAll('.flag')) n.classList.remove('flag'); }
+function fail(msg, node) { clearError(); $('#err').textContent = msg; node.classList.add('flag'); }
+
+function resetDraft(keepDate) {
+  const date = keepDate && draft.date ? draft.date : defaultDate();
+  Object.assign(draft, { goalId: null, min: 0, win: false, editing: null, pickedGoal: false, pickedTime: false });
+  $('#what').value = ''; if (otherEl) otherEl.value = '';
+  $('#win').setAttribute('aria-pressed', 'false');
+  $('#submit').firstChild.textContent = 'Log it ';
+  $('#editRow').hidden = true; $('#newGoal').hidden = true;
+  clearError(); renderTimes(); renderGoals(); setDate(date);
+}
+
+$('#form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  if (!$('#newGoal').hidden && $('#goalName').value.trim()) addGoal($('#goalName').value);
+  const parsed = takeDuration($('#what').value);
+  const title = draft.editing ? $('#what').value.trim() : parsed.rest;
+  if (!title) { fail('Type what you did first.', $('#what')); $('#what').focus(); return; }
+  if (otherEl && otherEl.value.trim() && !readOther(otherEl.value)) return fail('Write the time like 20m, 2h or 1h30.', otherEl);
+  if (!draft.min && !draft.win) return fail('How long did it take? Pick a time.', $('#times'));
+  if (draft.min > 1440) return fail('That is more than a day. Check the time.', $('#times'));
+  if (!draft.goalId) return fail(data.goals.length ? 'Which goal was it for? Pick one.' : 'What was it for? Pick or add a goal.', $('#goals'));
+  if ($('#date').value !== draft.date) return fail('Finish the date. It cannot be in the future.', $('#date'));
+  const fields = { goalId: draft.goalId, title, min: draft.min, win: draft.win, date: draft.date };
+  if (draft.editing) {
+    const e = data.entries.find(x => x.id === draft.editing);
+    const before = { ...e };
+    Object.assign(e, fields); save(); resetDraft(); renderAll();
+    toast('Saved changes', () => { Object.assign(e, before); });
+  } else addEntry(fields);
+});
+
+function addEntry(fields) {
+  const entry = { id: uid(), ts: Date.now(), ...fields };
+  data.entries.push(entry); save();
+  resetDraft(true); renderAll();
+  toast(`Logged ${entry.min ? fmt(entry.min) + ' ' : ''}toward ${goalById(entry.goalId).name}`, () => { data.entries = data.entries.filter(x => x.id !== entry.id); });
+  if (matchMedia('(pointer:fine)').matches) $('#what').focus();
+}
+
+function startEdit(e) {
+  Object.assign(draft, { editing: e.id, goalId: e.goalId, min: e.min, win: e.win, pickedGoal: true, pickedTime: true });
+  $('#what').value = e.title; if (otherEl) otherEl.value = '';
+  $('#win').setAttribute('aria-pressed', String(e.win));
+  $('#formTitle').textContent = 'Edit entry';
+  $('#submit').firstChild.textContent = 'Save changes ';
+  $('#editRow').hidden = false;
+  clearError(); renderTimes(); renderGoals(); setDate(e.date);
+  $('#againWrap').hidden = true;
+  $('#form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#what').focus({ preventScroll: true });
+}
+
+$('#cancelEdit').onclick = () => resetDraft();
+$('#del').onclick = () => {
+  const i = data.entries.findIndex(x => x.id === draft.editing);
+  if (i < 0) return;
+  const [gone] = data.entries.splice(i, 1);
+  save(); resetDraft(); renderAll();
+  toast('Entry deleted', () => { data.entries.splice(i, 0, gone); });
+};
+$('#win').onclick = () => { draft.win = !draft.win; $('#win').setAttribute('aria-pressed', String(draft.win)); clearError(); };
+/* naming the goal is often the last step, so log straight away if nothing else is missing */
+function finishGoal() {
+  if (!$('#goalName').value.trim()) return $('#goalName').focus();
+  addGoal($('#goalName').value);
+  if ($('#what').value.trim() && (draft.min || draft.win)) $('#form').requestSubmit(); else $('#what').focus();
+}
+$('#goalAdd').onclick = finishGoal;
+$('#goalName').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finishGoal(); }
+  if (e.key === 'Escape') $('#newGoal').hidden = true;
+});
+for (const b of $('#when').querySelectorAll('button')) b.onclick = () => setDate(daysAgo(+b.dataset.day));
+/* fires after every typed digit, so ignore half-typed and future dates and leave the field alone */
+const usableDate = v => v >= '2000-01-01' && v <= daysAgo(0);
+$('#date').onchange = () => { clearError(); if (usableDate($('#date').value)) setDate($('#date').value); };
+
+/* Enter logs from anywhere in the form, including on an already picked chip */
+addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.repeat || e.isComposing) return;
+  const t = e.target;
+  const picked = t.matches?.('#times .chip, #goals .chip, #when .chip, #win') && t.getAttribute('aria-pressed') === 'true';
+  if (picked || (t === document.body && $('#what').value.trim())) { e.preventDefault(); $('#form').requestSubmit(); }
+});
+
+/* ---------- toast with undo ---------- */
+let toastTimer;
+function toast(text, undoFn) {
+  clearTimeout(toastTimer);
+  $('#toastText').textContent = saveBroken ? 'Not saved: browser storage is blocked or full.' : text;
+  $('#undo').hidden = !undoFn;
+  $('#undo').onclick = () => { undoFn(); save(); $('#toast').hidden = true; resetDraft(true); renderAll(); };
+  $('#toast').hidden = false;
+  toastTimer = setTimeout(() => $('#toast').hidden = true, 8000);
+}
+
+/* ---------- lists ---------- */
+function entryRow(e) {
+  const g = goalById(e.goalId);
+  return el('li', {}, el('button', { type: 'button', class: 'item', 'aria-label': `Edit ${e.title}`, onclick: () => startEdit(e) },
+    dotFor(g),
+    el('span', { class: 'what' }, (e.win ? '★ ' : '') + e.title, el('small', { text: g.name })),
+    el('span', { class: 'dur', text: e.min ? fmt(e.min) : '' })));
+}
+const sum = list => list.reduce((a, e) => a + e.min, 0);
+
+function renderDay() {
+  const list = data.entries.filter(e => e.date === draft.date).sort((a, b) => b.ts - a.ts);
+  $('#dayName').textContent = dayLabel(draft.date);
+  $('#dayTotal').textContent = list.length ? `${fmt(sum(list))} · ${list.length} ${list.length === 1 ? 'entry' : 'entries'}` : '';
+  $('#list').replaceChildren(...(list.length ? list.map(entryRow) : [el('li', { class: 'empty', text: 'Nothing logged yet.' })]));
+}
+
+/* one tap repeats of things you often do */
+function renderAgain() {
+  const done = new Set(data.entries.filter(e => e.date === draft.date).map(e => e.title.toLowerCase()));
+  const seen = new Map();
+  for (const e of [...data.entries].sort((a, b) => b.ts - a.ts)) {
+    const k = e.title.toLowerCase();
+    if (done.has(k) || !e.min) continue;
+    const s = seen.get(k);
+    if (s) s.n++; else seen.set(k, { e, n: 1 });
+  }
+  const top = [...seen.values()].sort((a, b) => b.n - a.n).slice(0, 3);
+  const box = $('#again');
+  $('#againWrap').hidden = !top.length || !!draft.editing;
+  $('#againWrap').style.marginBottom = '12px';
+  box.replaceChildren(...top.map(({ e }) => el('button', {
+    type: 'button', class: 'chip', title: `Log ${e.title}, ${fmt(e.min)}, toward ${goalById(e.goalId).name}`,
+    onclick: () => addEntry({ goalId: e.goalId, title: e.title, min: e.min, win: false, date: draft.date })
+  }, dotFor(goalById(e.goalId)), el('span', { text: `+ ${e.title} · ${fmt(e.min)}` }))));
+}
+
+function renderAll() { renderTimes(); renderGoals(); renderDay(); renderAgain(); renderHistory(); map.update(); }
+
+addEventListener('storage', e => { if (e.key === KEY) { load(); resetDraft(true); renderAll(); } });
+
+/* ---------- theme ---------- */
+const THEME = 'backtrack.theme';
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  let t = null;
+  try { t = localStorage.getItem(THEME); } catch (_) {}
+  t = t || (systemDark.matches ? 'dark' : 'light');
+  document.documentElement.dataset.theme = t;
+  $('#theme').textContent = t === 'dark' ? '☀ Light' : '☾ Dark';
+}
+$('#theme').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem(THEME, next); } catch (_) {}
+  document.documentElement.dataset.theme = next; applyTheme(); map.paint();
+};
+systemDark.addEventListener('change', () => { applyTheme(); map.paint(); });
+
+/* ---------- neuron map ----------
+   You are the cell body in the middle. Each goal is a dendrite, each kind of action a branch
+   off it, and every 15 minutes grows one fibre ending in a synapse dot. */
+const map = (() => {
+  const canvas = $('#map'), ctx = canvas.getContext('2d'), back = document.createElement('canvas'), bx = back.getContext('2d');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let W = 0, H = 0, dpr = 1, colors = [], ink = '', bg = '', dark = false;
+  let fibres = [], links = [], names = [], cx = 0, cy = 0, rx = 1, ry = 1, growing = false, known = null, pulses = [], hover = null;
+
+  /* seeded randomness so the neuron keeps its shape across refreshes */
+  function rng(seed) {
+    let h = 2166136261;
+    for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    return () => { h += 0x6D2B79F5; let t = Math.imul(h ^ h >>> 15, 1 | h); t ^= t + Math.imul(t ^ t >>> 7, 61 | t); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  const polar = (a, r) => [cx + Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r];
+  function bez(out, p0, p1, p2, p3, n) {
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+      out.push([a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]]);
+    }
+  }
+  function visible() {
+    if (map.range === 'week') { const from = daysAgo(6); return data.entries.filter(e => e.date >= from); }
+    if (map.range === 'day') return data.entries.filter(e => e.date === draft.date);
+    return data.entries;
+  }
+
+  function build() {
+    const shown = visible(), n = data.goals.length;
+    const narrow = W < 600;
+    const top = narrow ? $('#head').getBoundingClientRect().height + 36 : 30, bottom = narrow ? 18 : 40, left = narrow ? 14 : 170;
+    cx = left + (W - left - 14) / 2; cy = top + (H - top - bottom) / 2;
+    rx = Math.max(60, (W - left - 14) / 2 - (narrow ? 26 : 70));
+    ry = Math.max(50, (H - top - bottom) / 2 - (narrow ? 14 : 48));
+    rx = Math.min(rx, ry * 1.55);
+
+    let unit = 15;
+    while (unit < 240 && shown.reduce((a, e) => a + Math.max(1, Math.round(e.min / unit)), 0) > 1600) unit *= 2;
+    $('#unit').textContent = unit === 15 ? '15 minutes' : fmt(unit);
+
+    fibres = []; links = []; names = [];
+    const labels = [];
+    data.goals.forEach((g, i) => {
+      const th = -0.42 + i * 2 * Math.PI / n;
+      const spread = Math.min(2 * Math.PI / n * 0.9, 2.1);
+      const mine = shown.filter(e => e.goalId === g.id).sort((a, b) => a.ts - b.ts);
+      const gr = rng(g.id), hubR = 0.36 + gr() * 0.05;
+      const hub = polar(th, hubR);
+      const trunk = [[cx, cy]];
+      bez(trunk, [cx, cy], polar(th - 0.7, hubR * 0.45), polar(th - 0.12, hubR * 0.7), hub, 10);
+      const actions = new Map();
+      for (const e of mine) {
+        const k = e.title.toLowerCase();
+        if (!actions.has(k)) actions.set(k, []);
+        actions.get(k).push(e);
+      }
+      let a = 0;
+      for (const [name, entries] of actions) {
+        const ar = rng(g.id + name);
+        const frac = (a * 0.618034 + 0.5) % 1;
+        const ath = th + (frac - 0.5) * spread * 0.8;
+        const aR = 0.58 + ar() * 0.16;
+        const node = polar(ath, aR);
+        const branch = trunk.slice();
+        bez(branch, hub, polar(th, hubR + 0.12), polar(ath - 0.05, aR - 0.12), node, 9);
+        const count = entries.reduce((s, e) => s + Math.max(1, Math.round(e.min / unit)), 0);
+        const fan = Math.min(spread * 0.6, 0.14 + Math.sqrt(count) * 0.07);
+        let prev = null;
+        for (const e of entries) {
+          const dots = Math.max(1, Math.round(e.min / unit));
+          for (let d = 0; d < dots; d++) {
+            const r = rng(e.id + ':' + d);
+            const dth = ath + (r() + r() - 1) * fan;
+            const dR = Math.min(1, aR + 0.07 + Math.pow(r(), 0.8) * 0.34);
+            const end = polar(dth, dR);
+            const j = () => (r() - 0.5) * 7;
+            const pts = branch.map((p, k) => k === 0 ? p : [p[0] + j() * 0.35, p[1] + j() * 0.35]);
+            const last = pts[pts.length - 1];
+            bez(pts, last, polar(ath + (r() - 0.5) * 0.05, aR + 0.08), polar(dth - (r() - 0.5) * 0.12, dR - 0.07), end, 9);
+            const f = { pts, end, color: g.color, e, goal: g, win: e.win && d === 0, size: 1.7 + r() * 1.1, delay: r() * 380 + d * 45, born: 0 };
+            fibres.push(f);
+            if (prev && r() < 0.75) links.push({ a: prev.end, b: end, c: node, color: g.color, f });
+            const mates = fibres.length - 2 - Math.floor(r() * 7);
+            if (mates >= 0 && fibres[mates].goal === g && r() < 0.5) links.push({ a: fibres[mates].end, b: end, c: node, color: g.color, f });
+            prev = f;
+          }
+        }
+        names.push({ text: entries[entries.length - 1].title, time: sum(entries) ? fmt(sum(entries)) : '★', x: node[0], y: node[1], min: sum(entries), color: g.color });
+        a++;
+      }
+      if (!mine.length) { // a bud: the goal exists but has nothing in this range
+        const pts = trunk.slice(); fibres.push({ pts, end: hub, color: g.color, e: null, goal: g, size: 3, delay: 0, born: 0 });
+      }
+      const lp = polar(th, mine.length ? 1.13 : 0.55);
+      labels.push({ g, x: lp[0], y: lp[1], min: sum(mine) });
+    });
+    placeLabels(labels, top);
+  }
+
+  /* action names, biggest first, skipping any that would collide */
+  function paintNames() {
+    const stage = $('#stage').getBoundingClientRect();
+    const taken = [...document.querySelectorAll('#labels .node, #head, #tools, #legend')].map(n => {
+      const r = n.getBoundingClientRect();
+      return { l: r.left - stage.left, r: r.right - stage.left, t: r.top - stage.top, b: r.bottom - stage.top };
+    });
+    const size = W < 600 ? 10 : 12;
+    bx.font = `${size}px "Avenir Next", Avenir, system-ui, sans-serif`;
+    bx.textBaseline = 'middle'; bx.textAlign = 'left';
+    // a phone only has room for the biggest action of each goal
+    const sorted = [...names].sort((a, b) => b.min - a.min);
+    for (const n of W < 600 ? sorted.filter((n, i) => sorted.findIndex(x => x.color === n.color) === i) : sorted) {
+      let text = n.text.length > 22 ? n.text.slice(0, 21) + '…' : n.text;
+      text += '  ' + n.time;
+      const w = bx.measureText(text).width + 12, h = size + 8;
+      for (const [ox, oy] of [[0, -14], [0, 14], [w / 2 + 6, 0], [-w / 2 - 6, 0], [0, -30], [0, 30]]) {
+        const box = { l: n.x + ox - w / 2, r: n.x + ox + w / 2, t: n.y + oy - h / 2, b: n.y + oy + h / 2 };
+        if (box.l < 2 || box.r > W - 2 || box.t < 2 || box.b > H - 2) continue;
+        if (taken.some(t => box.r > t.l && box.l < t.r && box.b > t.t && box.t < t.b)) continue;
+        taken.push(box);
+        bx.globalAlpha = 0.84; bx.fillStyle = bg;
+        bx.beginPath(); bx.roundRect(box.l, box.t, w, h, h / 2); bx.fill();
+        bx.globalAlpha = 0.35; bx.strokeStyle = colors[n.color]; bx.lineWidth = 1; bx.stroke();
+        bx.globalAlpha = 1; bx.fillStyle = ink; bx.fillText(text, box.l + 6, n.y + oy + 0.5);
+        break;
+      }
+    }
+  }
+
+  function placeLabels(labels, top) {
+    const box = $('#labels');
+    const nodes = labels.map(l => el('button', { type: 'button', class: 'node', style: `--g:${colorVar(l.g)}`, 'aria-label': `${l.g.name}, ${fmt(l.min)}. Show its history.`, onclick: () => showGoal(l.g.id) },
+      el('b', { text: l.g.name }), el('span', { text: fmt(l.min) })));
+    labels.forEach((l, i) => { if (!l.min && visible().some(e => e.goalId === l.g.id)) nodes[i].lastChild.textContent = '★'; });
+    box.replaceChildren(...nodes);
+    const head = $('#head').getBoundingClientRect(), stage = $('#stage').getBoundingClientRect(), tools = $('#tools').getBoundingClientRect();
+    const blocks = [head, tools].map(r => ({ l: r.left - stage.left, r: r.right - stage.left, t: r.top - stage.top, b: r.bottom - stage.top }));
+    const placed = [];
+    labels.forEach((l, i) => {
+      const w = nodes[i].offsetWidth / 2, h = nodes[i].offsetHeight / 2;
+      let x = Math.max(w + 6, Math.min(W - w - 6, l.x)), y = Math.max(h + 6, Math.min(H - h - 6, l.y));
+      const hit = () => [...blocks, ...placed].find(b => x + w > b.l && x - w < b.r && y + h > b.t && y - h < b.b);
+      for (let k = 0, b; k < 12 && (b = hit()); k++) y = y + h * 2 + 4 < H ? b.b + h + 2 : b.t - h - 2;
+      placed.push({ l: x - w, r: x + w, t: y - h, b: y + h });
+      nodes[i].style.left = x + 'px'; nodes[i].style.top = y + 'px';
+    });
+  }
+
+  function readColors() {
+    const cs = getComputedStyle(document.documentElement);
+    colors = Array.from({ length: NCOL }, (_, i) => cs.getPropertyValue('--c' + i).trim());
+    ink = cs.getPropertyValue('--ink').trim(); bg = cs.getPropertyValue('--bg').trim();
+    dark = document.documentElement.dataset.theme === 'dark';
+  }
+
+  function stroke(c, pts, upto) {
+    c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+    const last = (pts.length - 1) * upto, whole = Math.floor(last);
+    for (let i = 1; i <= whole; i++) c.lineTo(pts[i][0], pts[i][1]);
+    let head = pts[whole];
+    if (whole < pts.length - 1) {
+      const t = last - whole, q = pts[whole + 1];
+      head = [head[0] + (q[0] - head[0]) * t, head[1] + (q[1] - head[1]) * t];
+      c.lineTo(head[0], head[1]);
+    }
+    c.stroke();
+    return head;
+  }
+  function disc(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, 6.2832); c.fill(); }
+  function synapse(c, f, scale) {
+    const [x, y] = f.end, col = colors[f.color];
+    c.globalAlpha = 1; c.fillStyle = col;
+    if (f.win) {
+      c.globalAlpha = 0.22; disc(c, x, y, 12 * scale);
+      c.globalAlpha = 1; disc(c, x, y, 5 * scale);
+      c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, 8.5 * scale, 0, 6.2832); c.stroke();
+    } else disc(c, x, y, f.size * scale);
+  }
+  function fibre(c, f, upto) {
+    c.strokeStyle = colors[f.color]; c.lineWidth = f.e ? 0.8 : 2.2;
+    c.globalAlpha = dark ? 0.42 : 0.3;
+    return stroke(c, f.pts, upto);
+  }
+
+  /* everything that does not move is painted once onto a back buffer */
+  function paintBack() {
+    bx.setTransform(dpr, 0, 0, dpr, 0, 0); bx.clearRect(0, 0, W, H);
+    bx.lineCap = 'round';
+    bx.lineWidth = 0.6;
+    for (const l of links) {
+      if (l.f.born) continue;
+      bx.strokeStyle = colors[l.color]; bx.globalAlpha = dark ? 0.14 : 0.24;
+      bx.beginPath(); bx.moveTo(l.a[0], l.a[1]);
+      bx.quadraticCurveTo((l.a[0] + l.b[0]) * 0.35 + l.c[0] * 0.3, (l.a[1] + l.b[1]) * 0.35 + l.c[1] * 0.3, l.b[0], l.b[1]);
+      bx.stroke();
+    }
+    for (const f of fibres) if (!f.born) fibre(bx, f, 1);
+    for (const f of fibres) if (!f.born) synapse(bx, f, 1);
+    paintNames();
+    bx.globalAlpha = 1;
+  }
+
+  function ghost() { // an unused neuron, shown before anything is logged
+    const r = rng('seedling');
+    ctx.lineWidth = 0.8; ctx.strokeStyle = ink;
+    for (let i = 0; i < 26; i++) {
+      const a = r() * 6.2832, R = 0.35 + r() * 0.45;
+      const pts = [[cx, cy]];
+      bez(pts, [cx, cy], polar(a - 0.5, R * 0.4), polar(a + (r() - 0.5) * 0.3, R * 0.7), polar(a + (r() - 0.5) * 0.4, R), 16);
+      ctx.globalAlpha = 0.16; stroke(ctx, pts, 1);
+      ctx.globalAlpha = 0.3; ctx.fillStyle = ink; disc(ctx, ...pts[pts.length - 1], 1.8);
+    }
+  }
+
+  function frame(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    if (map.replaying) return map.replaying(ctx, now, { W, H, colors, ink, bg, dark, disc });
+    if (!fibres.length) ghost();
+    ctx.globalAlpha = 1; ctx.drawImage(back, 0, 0, W, H);
+    ctx.lineCap = 'round';
+    if (growing) {
+      let still = false;
+      for (const f of fibres) {
+        if (!f.born) continue;
+        const t = (now - f.born - f.delay) / 1100;
+        if (t >= 1) { f.born = 0; bx.setTransform(dpr, 0, 0, dpr, 0, 0); fibre(bx, f, 1); synapse(bx, f, 1); bx.globalAlpha = 1; continue; }
+        still = true;
+        if (t <= 0) continue;
+        const k = 1 - Math.pow(1 - t, 2.4);
+        const head = fibre(ctx, f, k);
+        ctx.globalAlpha = 1; ctx.fillStyle = colors[f.color]; disc(ctx, head[0], head[1], 2.8);
+        ctx.globalAlpha = 0.25; disc(ctx, head[0], head[1], 7);
+      }
+      growing = still;
+      if (!still) paintBack(); // one clean repaint adds the mesh and the names
+    }
+    // signals travelling out along the fibres
+    if (!calm.matches && fibres.length) {
+      const want = Math.min(70, Math.ceil(fibres.length * 0.7) + 3);
+      while (pulses.length < want) pulses.push({ f: Math.random() * 1e6 | 0, t0: now + Math.random() * 3000, dur: 1800 + Math.random() * 2600 });
+      for (const p of pulses) {
+        const t = (now - p.t0) / p.dur;
+        if (t < 0) continue;
+        if (t > 1) { p.f = Math.random() * 1e6 | 0; p.t0 = now + Math.random() * 1500; continue; }
+        const f = fibres[p.f % fibres.length];
+        if (f.born) continue;
+        const at = t * (f.pts.length - 1), i = Math.floor(at), a = f.pts[i], b = f.pts[Math.min(i + 1, f.pts.length - 1)];
+        const x = a[0] + (b[0] - a[0]) * (at - i), y = a[1] + (b[1] - a[1]) * (at - i);
+        ctx.fillStyle = colors[f.color]; ctx.globalAlpha = 0.95; disc(ctx, x, y, 2.1);
+        ctx.globalAlpha = 0.18; disc(ctx, x, y, 5.5);
+      }
+    }
+    // cell body
+    const breathe = calm.matches ? 0 : Math.sin(now / 900) * 1.2;
+    ctx.globalAlpha = 0.12; ctx.fillStyle = ink; disc(ctx, cx, cy, 15 + breathe);
+    ctx.globalAlpha = 1; disc(ctx, cx, cy, 6);
+    if (hover) { ctx.strokeStyle = ink; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.9; stroke(ctx, hover.pts, 1); synapse(ctx, hover, 1.7); }
+    ctx.globalAlpha = 1;
+  }
+  function loop(now) { frame(now); requestAnimationFrame(loop); }
+
+  function header() {
+    const shown = visible(), goals = new Set(shown.map(e => e.goalId)).size;
+    const wins = shown.filter(e => e.win).length;
+    $('#total').textContent = fmt(sum(shown));
+    $('#sub').textContent = shown.length ? `toward ${goals} ${goals === 1 ? 'goal' : 'goals'}${wins ? ` · ★ ${wins}` : ''}` : 'nothing logged here yet';
+    const hint = $('#hint');
+    hint.hidden = !!data.entries.length;
+    hint.textContent = W < 600 ? 'Log one thing below and watch your first branch grow ↓' : 'Log one thing on the right and watch your first branch grow →';
+  }
+
+  function paint() { readColors(); paintBack(); }
+  function update() {
+    if (!W) return;
+    map.stopReplay?.();
+    hover = null; $('#tip').hidden = true;
+    const first = known === null;
+    header(); build();
+    const now = performance.now();
+    if (!calm.matches) for (const f of fibres) if (f.e && (first || !known.has(f.e.id))) { f.born = now; growing = true; }
+    known = new Set(data.entries.map(e => e.id));
+    paint();
+  }
+  function resize() {
+    const r = $('#stage').getBoundingClientRect();
+    W = r.width; H = r.height; dpr = Math.min(2, devicePixelRatio || 1);
+    for (const c of [canvas, back]) { c.width = W * dpr; c.height = H * dpr; }
+    if (map.replaying) map.onresize?.(); else update();
+  }
+
+  function nearest(ev) {
+    const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    let best = null, d = ev.pointerType === 'touch' ? 18 : 9;
+    for (const f of fibres) { if (!f.e) continue; const q = Math.hypot(f.end[0] - x, f.end[1] - y); if (q < d) { d = q; best = f; } }
+    return best;
+  }
+  canvas.addEventListener('pointermove', ev => {
+    if (map.replaying) return;
+    hover = nearest(ev);
+    canvas.style.cursor = hover ? 'pointer' : '';
+    const tip = $('#tip');
+    tip.hidden = !hover;
+    if (hover) {
+      tip.textContent = `${hover.e.win ? '★ ' : ''}${hover.e.title} · ${hover.e.min ? fmt(hover.e.min) + ' · ' : ''}${dayLabel(hover.e.date)}`;
+      tip.style.left = Math.max(120, Math.min(W - 120, hover.end[0])) + 'px'; tip.style.top = hover.end[1] + 'px';
+    }
+  });
+  canvas.addEventListener('pointerleave', () => { hover = null; $('#tip').hidden = true; });
+  canvas.addEventListener('click', ev => { if (map.replaying) return; const f = nearest(ev); if (f) { openHistory(null); startEdit(data.entries.find(e => e.id === f.e.id)); } });
+
+  return {
+    range: 'all', replaying: null, update, paint, resize, visible,
+    start() { readColors(); resize(); new ResizeObserver(() => { const r = $('#stage').getBoundingClientRect(); if (r.width !== W || r.height !== H) resize(); }).observe($('#stage')); requestAnimationFrame(loop); }
+  };
+})();
+
+for (const b of $('#range').children) b.onclick = () => {
+  map.range = b.dataset.r;
+  for (const o of $('#range').children) o.setAttribute('aria-pressed', String(o === b));
+  map.update();
+};
+/* ---------- history, per goal or everything ---------- */
+let viewing = null, limit = 60, armed = false;
+function openHistory(what) {
+  if (draft.editing) resetDraft();
+  viewing = what; limit = 60; armed = false;
+  $('#form').hidden = $('#day').hidden = !!what; $('#history').hidden = !what;
+  renderHistory();
+  $('#side').scrollTop = 0;
+  if (innerWidth <= 880) (what ? $('#history') : $('#form')).scrollIntoView({ behavior: 'smooth' });
+}
+function showGoal(id) { openHistory(id); }
+function renderHistory() {
+  const box = $('#history');
+  if (!viewing) return;
+  const g = viewing === '*' ? null : goalById(viewing);
+  if (viewing !== '*' && !g) { openHistory(null); return; }
+  const mine = data.entries.filter(e => !g || e.goalId === g.id).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  const wins = mine.filter(e => e.win).length;
+  const kids = [
+    el('button', { type: 'button', class: 'link', text: '← Back to logging', onclick: () => openHistory(null) }),
+    el('h2', { text: g ? g.name : 'All history' }),
+    el('p', { class: 'sub', text: `${fmt(sum(mine))} · ${mine.length} ${mine.length === 1 ? 'entry' : 'entries'}${wins ? ` · ★ ${wins}` : ''}` })
+  ];
+  if (g) {
+    kids.push(el('button', { type: 'button', class: 'primary', text: 'Log something toward this', onclick: () => {
+      openHistory(null); draft.goalId = g.id; draft.pickedGoal = true; renderGoals(); $('#what').focus();
+    } }));
+    const acts = new Map();
+    for (const e of mine) { const k = e.title.toLowerCase(); const a = acts.get(k) || { title: e.title, min: 0 }; a.min += e.min; acts.set(k, a); }
+    const top = [...acts.values()].sort((a, b) => b.min - a.min).slice(0, 6);
+    if (top.length) kids.push(el('span', { class: 'label', text: 'Where the time went' }), ...top.map(a => el('div', { class: 'meter', style: `--g:${colorVar(g)};--w:${top[0].min ? a.min / top[0].min * 100 : 0}%` },
+      el('span', { text: a.title }), el('span', { text: a.min ? fmt(a.min) : '★' }), el('i'))));
+  }
+  let day = null, list;
+  for (const e of mine.slice(0, limit)) {
+    if (e.date !== day) {
+      day = e.date;
+      list = el('ul');
+      kids.push(el('h3', {}, el('span', { text: dayLabel(day) }), el('span', { text: fmt(sum(mine.filter(x => x.date === day))) })), list);
+    }
+    const row = entryRow(e);
+    row.firstChild.onclick = () => { openHistory(null); startEdit(e); };
+    if (g) row.querySelector('small').remove();
+    list.append(row);
+  }
+  if (!mine.length) kids.push(el('p', { class: 'empty', text: 'Nothing here yet.' }));
+  if (mine.length > limit) kids.push(el('button', { type: 'button', class: 'link', text: 'Show older entries', onclick: () => { limit += 100; renderHistory(); } }));
+  if (g) {
+    const name = el('input', { class: 'text', value: g.name, maxlength: '40', 'aria-label': 'Goal name' });
+    const rename = () => {
+      const v = name.value.trim().replace(/\s+/g, ' ');
+      if (!v || v === g.name) { name.value = g.name; return; }
+      const old = g.name; g.name = v; save(); renderAll(); toast('Goal renamed', () => { g.name = old; });
+    };
+    name.onchange = rename;
+    name.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } };
+    const del = el('button', { type: 'button', class: 'link', style: 'color:var(--danger);margin-top:12px', text: 'Delete this goal' });
+    del.onclick = () => {
+      if (!armed) { armed = true; del.textContent = `Click again to delete the goal and its ${mine.length} ${mine.length === 1 ? 'entry' : 'entries'}`; return; }
+      const backup = { goals: data.goals.slice(), entries: data.entries.slice() };
+      data.goals = data.goals.filter(x => x.id !== g.id); data.entries = data.entries.filter(x => x.goalId !== g.id);
+      save(); openHistory(null); resetDraft(true); renderAll();
+      toast('Goal deleted', () => { data.goals = backup.goals; data.entries = backup.entries; });
+    };
+    kids.push(el('span', { class: 'label', style: 'margin-top:28px', text: 'Rename goal' }), name, del);
+  }
+  if (!g) {
+    const file = el('input', { type: 'file', accept: '.json,application/json', hidden: '' });
+    file.onchange = () => file.files[0] && restore(file.files[0]);
+    kids.push(el('span', { class: 'label', style: 'margin-top:28px', text: 'Everything is saved in this browser only. Keep a copy now and then.' }),
+      el('div', { class: 'chips' },
+        el('button', { type: 'button', class: 'chip', text: 'Download backup', onclick: backup }),
+        el('button', { type: 'button', class: 'chip', text: 'Restore from backup', onclick: () => file.click() }), file));
+  }
+  box.replaceChildren(...kids);
+}
+function backup() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  el('a', { href: url, download: `backtrack-${daysAgo(0)}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+/* restoring only adds what is missing, so it can never wipe newer entries */
+async function restore(file) {
+  let incoming;
+  try { incoming = clean(JSON.parse(await file.text())); }
+  catch (_) { toast('That file is not a backtrack backup.'); return; }
+  const before = { goals: data.goals.slice(), entries: data.entries.slice() };
+  const remap = new Map();
+  for (const g of incoming.goals) {
+    const same = data.goals.find(x => x.id === g.id) || data.goals.find(x => x.name.toLowerCase() === g.name.toLowerCase());
+    if (same) remap.set(g.id, same.id); else { data.goals.push(g); remap.set(g.id, g.id); }
+  }
+  const have = new Set(data.entries.map(e => e.id));
+  const added = incoming.entries.filter(e => !have.has(e.id)).map(e => ({ ...e, goalId: remap.get(e.goalId) }));
+  data.entries.push(...added); save(); renderAll();
+  toast(`Restored ${added.length} ${added.length === 1 ? 'entry' : 'entries'}`, () => { data.goals = before.goals; data.entries = before.entries; });
+}
+$('#allHistory').onclick = () => openHistory('*');
+
+/* ---------- replay: your days as a swarm ----------
+   One dot is 5 minutes. Each day the dots leave the cell body (or another goal) and travel along
+   the axons into the goals you spent that day on. */
+(() => {
+  const UNIT = 2, CAP = 900, calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const GOLD = 2.39996;
+  let days = [], at = 0, since = 0, ms = 1600, paused = false, pausedAt = 0, dots = [], spots = [], nodes = [], hub = null, gap = 3.4, ended = false;
+  const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+  function range() {
+    if (map.range === 'day') return [draft.date];
+    const first = data.entries.reduce((a, e) => e.date < a ? e.date : a, daysAgo(0));
+    const last = data.entries.reduce((a, e) => e.date > a ? e.date : a, first);
+    const span = map.range === 'week' ? 6 : 59, out = [];
+    for (const d = asDate(last); out.length <= span && iso(d) >= first; d.setDate(d.getDate() - 1)) out.unshift(iso(d));
+    return out;
+  }
+  const unitsOn = d => data.goals.map(g => Math.ceil(sum(data.entries.filter(e => e.date === d && e.goalId === g.id)) / UNIT));
+
+  function layout() {
+    const stage = $('#stage').getBoundingClientRect(), W = stage.width, H = stage.height, narrow = W < 600;
+    const left = narrow ? 8 : 230, top = narrow ? 112 : 24;
+    const cx = left + (W - left) / 2, cy = top + (H - top) / 2;
+    const rx = Math.max(60, (W - left) / 2 - (narrow ? 56 : 96)), ry = Math.max(40, (H - top) / 2 - (narrow ? 42 : 84));
+    hub = { x: cx, y: cy };
+    const n = data.goals.length;
+    spots = data.goals.map((g, i) => {
+      const a = -0.42 + i * 2 * Math.PI / n, x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+      const mx = cx + Math.cos(a - 0.45) * rx * 0.55, my = cy + Math.sin(a - 0.45) * ry * 0.55;
+      return { x, y, mx, my, a, color: g.color };
+    });
+    gap = Math.max(2.6, Math.min(4.6, Math.min(rx, ry) * 0.5 / Math.sqrt(Math.max(1, dots.length))));
+    nodes.forEach((node, i) => {
+      const s = spots[i], out = s.y < cy ? -1 : 1;
+      node.style.left = Math.max(60, Math.min(W - 60, s.x)) + 'px';
+      node.style.top = Math.max(22, Math.min(H - 22, s.y + out * (narrow ? 32 : 58))) + 'px';
+    });
+  }
+
+  function slot(group, i) { // sunflower packing inside a cluster
+    const c = group < 0 ? hub : spots[group], r = gap * Math.sqrt(i + 0.6), a = i * GOLD;
+    return { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r };
+  }
+  function position(d, now) {
+    const t = Math.max(0, Math.min(1, (now - d.t0) / d.dur)), k = ease(t);
+    const to = slot(d.group, d.index);
+    if (t >= 1) return { x: to.x, y: to.y, t };
+    // bend the trip along the axon of the goal being entered or left
+    const via = spots[d.group >= 0 ? d.group : d.was] || hub;
+    const bx = (via.mx ?? hub.x) + d.jx, by = (via.my ?? hub.y) + d.jy, u = 1 - k;
+    return { x: u * u * d.from.x + 2 * u * k * bx + k * k * to.x, y: u * u * d.from.y + 2 * u * k * by + k * k * to.y, t };
+  }
+
+  /* send dots to match the day: those already in the right cluster stay put */
+  function showDay(i, now) {
+    at = i; since = now;
+    const date = days[i], need = unitsOn(date), total = need.reduce((a, b) => a + b, 0);
+    const scale = total > dots.length ? dots.length / total : 1;
+    const want = need.map(n => Math.floor(n * scale));
+    const here = dots.map(d => ({ d, p: position(d, now) }));
+    const have = want.map(() => 0), free = [];
+    for (const h of here) { const g = h.d.group; if (g >= 0 && have[g] < want[g]) have[g]++; else free.push(h); }
+    free.sort((a, b) => (a.d.group < 0) - (b.d.group < 0));
+    const move = (h, group) => {
+      if (h.d.group === group) return;
+      Object.assign(h.d, { was: h.d.group, group, from: h.p, t0: now + Math.random() * ms * 0.35, dur: calm.matches ? 1 : ms * (0.4 + Math.random() * 0.22), jx: (Math.random() - 0.5) * 34, jy: (Math.random() - 0.5) * 34 });
+    };
+    let next = 0;
+    want.forEach((w, g) => { while (have[g] < w && next < free.length) { move(free[next++], g); have[g]++; } });
+    while (next < free.length) move(free[next++], -1);
+    // re-pack so every cluster is a tidy disc
+    const counts = new Map();
+    for (const d of dots) { const c = counts.get(d.group) || 0; if (d.index !== c) { if (now >= d.t0 + d.dur) Object.assign(d, { from: slot(d.group, d.index), was: d.group, t0: now, dur: calm.matches ? 1 : 500, jx: 0, jy: 0 }); d.index = c; } counts.set(d.group, c + 1); }
+
+    const d = asDate(date);
+    $('#clock').textContent = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    const minutes = data.goals.map(g => sum(data.entries.filter(e => e.date === date && e.goalId === g.id)));
+    const all = minutes.reduce((a, b) => a + b, 0);
+    nodes.forEach((node, g) => { node.lastChild.textContent = minutes[g] ? `${Math.round(minutes[g] / all * 100)}% · ${fmt(minutes[g])}` : '0%'; });
+    const entries = data.entries.filter(e => e.date === date);
+    $('#dayStory').replaceChildren(el('li', { text: all ? `${fmt(all)} logged` : entries.length ? 'A day of wins' : 'A quiet day' }),
+      ...entries.slice(0, 8).map(e => el('li', {}, el('i', { class: 'dot', style: `--g:${colorVar(goalById(e.goalId))};display:inline-block;margin-right:7px;width:8px;height:8px` }), `${e.win ? '★ ' : ''}${e.title}${e.min ? ' · ' + fmt(e.min) : ''}`)),
+      el('li', { text: `Day ${i + 1} of ${days.length} · 1 dot = ${scale < 1 ? 'about ' + fmt(Math.round(UNIT / scale)) : `${UNIT} minutes`}` }));
+  }
+
+  function draw(ctx, now, env) {
+    if (paused) now = pausedAt;
+    else if (now - since > ms) {
+      if (at < days.length - 1) showDay(at + 1, now);
+      else if (!ended) { ended = true; $('#pause').textContent = 'Play again'; }
+    }
+    ctx.lineCap = 'round';
+    for (const s of spots) {
+      ctx.strokeStyle = env.colors[s.color]; ctx.globalAlpha = env.dark ? 0.3 : 0.22;
+      for (let k = -1; k <= 1; k++) {
+        ctx.lineWidth = k ? 0.6 : 1.4;
+        ctx.beginPath(); ctx.moveTo(hub.x, hub.y); ctx.quadraticCurveTo(s.mx + k * 16, s.my - k * 12, s.x + k * 4, s.y); ctx.stroke();
+      }
+    }
+    for (const d of dots) {
+      const p = position(d, now);
+      const g = p.t < 0.5 ? d.was : d.group;
+      const wob = calm.matches ? 0 : Math.sin(now / 420 + d.seed) * 0.8;
+      ctx.fillStyle = g < 0 ? env.ink : env.colors[data.goals[g]?.color ?? 0];
+      ctx.globalAlpha = g < 0 ? 0.28 : 0.95;
+      env.disc(ctx, p.x + wob, p.y + Math.cos(now / 500 + d.seed) * (calm.matches ? 0 : 0.8), Math.max(1.4, gap * 0.56));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function start() {
+    if (!data.entries.length) { toast('Log something first, then replay it.'); return; }
+    days = range();
+    const most = Math.max(...days.map(d => unitsOn(d).reduce((a, b) => a + b, 0)));
+    const count = Math.max(180, Math.min(CAP, Math.ceil(most * 1.1)));
+    dots = Array.from({ length: count }, (_, i) => ({ group: -1, was: -1, index: i, from: { x: 0, y: 0 }, t0: 0, dur: 1, jx: 0, jy: 0, seed: Math.random() * 9 }));
+    nodes = data.goals.map(g => el('div', { class: 'node still', style: `--g:${colorVar(g)}` }, el('b', { text: g.name }), el('span')));
+    $('#labels').replaceChildren(...nodes);
+    $('#stage').classList.add('replay'); $('#replayBox').hidden = false; $('#hint').hidden = true; $('#tip').hidden = true;
+    $('#play').textContent = '✕ Close replay'; $('#pause').textContent = 'Pause';
+    paused = ended = false; map.replaying = draw;
+    layout();
+    for (const d of dots) d.from = slot(-1, d.index);
+    showDay(0, performance.now());
+  }
+  map.stopReplay = () => {
+    if (!map.replaying) return;
+    map.replaying = null;
+    $('#stage').classList.remove('replay'); $('#replayBox').hidden = true; $('#play').textContent = '▶ Replay';
+  };
+  map.onresize = () => { if (map.replaying) layout(); };
+  $('#play').onclick = () => { if (map.replaying) map.update(); else start(); };
+  $('#pause').onclick = () => {
+    if (ended) { map.stopReplay(); start(); return; }
+    const now = performance.now();
+    if (paused) { const d = now - pausedAt; since += d; for (const x of dots) x.t0 += d; }
+    paused = !paused; pausedAt = now; $('#pause').textContent = paused ? 'Resume' : 'Pause';
+  };
+  for (const b of $('#speed').children) b.onclick = () => {
+    ms = +b.dataset.ms;
+    for (const o of $('#speed').children) o.setAttribute('aria-pressed', String(o === b));
+  };
+  addEventListener('keydown', e => { if (e.key === 'Escape' && map.replaying) map.update(); });
+})();
+
+applyTheme();
+load();
+resetDraft();
+renderAll();
+map.start();
+if (matchMedia('(pointer:fine)').matches && innerWidth > 880) $('#what').focus();
+/* a tab left open overnight must not keep logging to the old day */
+let openedOn = daysAgo(0);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || openedOn === daysAgo(0)) return;
+  openedOn = daysAgo(0);
+  if (!$('#what').value.trim() && !draft.editing) resetDraft();
+  renderAll();
+});
+if (loadProblem) { $('#warn').textContent = loadProblem; $('#warn').hidden = false; }
+</script>
+</body>
+</html>
