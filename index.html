@@ -51,6 +51,8 @@ h2{font-size:19px;margin:0 0 12px;letter-spacing:-.01em;font-weight:600}
 .chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip.ghost{border-style:dashed;color:var(--muted)}
 .dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--g)}
+.dots{display:flex;flex:none}
+.dots .dot+.dot{margin-left:-3px}
 input.other{width:80px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:none;min-height:34px}
 input.other.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .primary{width:100%;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px;font-weight:600;margin-top:10px;min-height:44px}
@@ -176,7 +178,7 @@ ul{list-style:none;margin:8px 0 0;padding:0}
       <span class="label">How long?</span>
       <div class="chips" id="times"></div>
 
-      <span class="label">Toward which goal?</span>
+      <span class="label">Toward which goals? Pick one or more.</span>
       <div class="chips" id="goals"></div>
       <div class="row" id="newGoal" hidden>
         <input class="text" id="goalName" maxlength="40" placeholder="Name your goal, e.g. Get fit" aria-label="New goal name">
@@ -264,9 +266,13 @@ function clean(raw) {
   const goals = raw.goals.filter(g => g && g.id && typeof g.name === 'string')
     .map(g => ({ id: String(g.id), name: g.name.slice(0, 40), color: Math.abs(g.color | 0) % NCOL }));
   const ids = new Set(goals.map(g => g.id));
-  const entries = raw.entries.filter(e => e && ids.has(String(e.goalId)) && /^\d{4}-\d\d-\d\d$/.test(e.date))
-    .map(e => ({ id: String(e.id || uid()), goalId: String(e.goalId), title: String(e.title || '').slice(0, 120),
-      min: Math.max(0, Math.min(1440, e.min | 0)), win: !!e.win, date: e.date, ts: +e.ts || Date.now() }));
+  const entries = raw.entries.filter(e => e && /^\d{4}-\d\d-\d\d$/.test(e.date))
+    .map(e => {
+      // older entries have only goalId; goalId stays as the first goal so an older copy of the app can still read them
+      const goalIds = [...new Set((Array.isArray(e.goalIds) ? e.goalIds : [e.goalId]).map(String))].filter(id => ids.has(id));
+      return { id: String(e.id || uid()), goalId: goalIds[0], goalIds, title: String(e.title || '').slice(0, 120),
+        min: Math.max(0, Math.min(1440, e.min | 0)), win: !!e.win, date: e.date, ts: +e.ts || Date.now() };
+    }).filter(e => e.goalIds.length);
   return { v: 1, goals, entries };
 }
 let data = blank(), saveBroken = false, loadProblem = '';
@@ -285,9 +291,14 @@ function save() {
 }
 const goalById = id => data.goals.find(g => g.id === id);
 const colorVar = g => `var(--c${g.color})`;
+const goalsOf = e => e.goalIds.map(goalById);
+const goalNames = e => goalsOf(e).map(g => g.name).join(' + ');
+/* a task's time is split evenly between its goals, odd minutes to the first ones */
+const share = (e, id) => { const i = e.goalIds.indexOf(id), n = e.goalIds.length; return i < 0 ? 0 : Math.floor(e.min / n) + (i < e.min % n ? 1 : 0); };
+const sumFor = (list, id) => list.reduce((a, e) => a + share(e, id), 0);
 
 /* ---------- composer ---------- */
-const draft = { goalId: null, min: 0, date: null, win: false, editing: null, pickedGoal: false, pickedTime: false };
+const draft = { goalIds: [], min: 0, date: null, win: false, editing: null, pickedGoal: false, pickedTime: false };
 
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -299,6 +310,7 @@ function el(tag, props = {}, ...kids) {
   return n;
 }
 const dotFor = g => el('i', { class: 'dot', style: `--g:${colorVar(g)}` });
+const dotsFor = e => el('span', { class: 'dots' }, ...goalsOf(e).map(dotFor));
 
 /* before 4am you are still logging the day that just ended */
 const defaultDate = () => daysAgo(new Date().getHours() < 4 ? 1 : 0);
@@ -328,8 +340,13 @@ function otherBox() {
 
 function renderGoals() {
   const chips = data.goals.map(g => el('button', {
-    type: 'button', class: 'chip', 'aria-pressed': String(draft.goalId === g.id),
-    onclick: () => { draft.goalId = g.id; draft.pickedGoal = true; $('#newGoal').hidden = true; renderGoals(); clearError(); }
+    type: 'button', class: 'chip', 'aria-pressed': String(draft.goalIds.includes(g.id)),
+    onclick: () => {
+      // the first tap replaces a guess (or confirms it); after that, taps add and remove
+      if (!draft.pickedGoal) draft.goalIds = [g.id];
+      else draft.goalIds = draft.goalIds.includes(g.id) ? draft.goalIds.filter(id => id !== g.id) : [...draft.goalIds, g.id];
+      draft.pickedGoal = draft.goalIds.length > 0; $('#newGoal').hidden = true; renderGoals(); clearError();
+    }
   }, dotFor(g), el('span', { text: g.name })));
   if (data.goals.length < 3) chips.push(...STARTERS.filter(name => !data.goals.some(g => g.name.toLowerCase() === name.toLowerCase())).map(name => el('button', {
     type: 'button', class: 'chip ghost', text: '+ ' + name, onclick: () => addGoal(name)
@@ -355,7 +372,9 @@ function addGoal(name) {
     g = { id: uid(), name, color: color < NCOL ? color : data.goals.length % NCOL };
     data.goals.push(g); save();
   }
-  draft.goalId = g.id; draft.pickedGoal = true;
+  if (!draft.pickedGoal) draft.goalIds = [];
+  if (!draft.goalIds.includes(g.id)) draft.goalIds = [...draft.goalIds, g.id];
+  draft.pickedGoal = true;
   $('#goalName').value = ''; $('#newGoal').hidden = true;
   clearError(); renderAll();
 }
@@ -386,11 +405,11 @@ function guess(title) {
     const ew = new Set(words(e.title));
     let s = w.filter(x => ew.has(x)).length;
     if (e.title.toLowerCase() === low) s += 10;
-    if (s && s >= score) { score = s; best = { goalId: e.goalId, min: e.min, exact: e.title.toLowerCase() === low }; }
+    if (s && s >= score) { score = s; best = { goalIds: [...e.goalIds], min: e.min, exact: e.title.toLowerCase() === low }; }
   }
   if (best) return best;
   const g = data.goals.find(g => words(g.name).some(x => !STOP.has(x) && w.includes(x)));
-  return g ? { goalId: g.id } : null;
+  return g ? { goalIds: [g.id] } : null;
 }
 
 $('#what').addEventListener('input', () => {
@@ -398,7 +417,7 @@ $('#what').addEventListener('input', () => {
   if (draft.editing) return;
   const g = guess(rest);
   // anything not picked by hand follows the text, so an old guess never sticks
-  if (!draft.pickedGoal) draft.goalId = g ? g.goalId : null;
+  if (!draft.pickedGoal) draft.goalIds = g ? [...g.goalIds] : [];
   if (min) draft.pickedTime = false;
   if (!draft.pickedTime) { draft.min = min || (g && g.exact && g.min) || 0; if (otherEl) otherEl.value = ''; }
   renderTimes(); renderGoals(); clearError();
@@ -409,7 +428,7 @@ function fail(msg, node) { clearError(); $('#err').textContent = msg; node.class
 
 function resetDraft(keepDate) {
   const date = keepDate && draft.date ? draft.date : defaultDate();
-  Object.assign(draft, { goalId: null, min: 0, win: false, editing: null, pickedGoal: false, pickedTime: false });
+  Object.assign(draft, { goalIds: [], min: 0, win: false, editing: null, pickedGoal: false, pickedTime: false });
   $('#what').value = ''; if (otherEl) otherEl.value = '';
   $('#win').setAttribute('aria-pressed', 'false');
   $('#submit').firstChild.textContent = 'Log it ';
@@ -426,9 +445,9 @@ $('#form').addEventListener('submit', ev => {
   if (otherEl && otherEl.value.trim() && !readOther(otherEl.value)) return fail('Write the time like 20m, 2h or 1h30.', otherEl);
   if (!draft.min && !draft.win) return fail('How long did it take? Pick a time.', $('#times'));
   if (draft.min > 1440) return fail('That is more than a day. Check the time.', $('#times'));
-  if (!draft.goalId) return fail(data.goals.length ? 'Which goal was it for? Pick one.' : 'What was it for? Pick or add a goal.', $('#goals'));
+  if (!draft.goalIds.length) return fail(data.goals.length ? 'Which goal was it for? Pick one.' : 'What was it for? Pick or add a goal.', $('#goals'));
   if ($('#date').value !== draft.date) return fail('Finish the date. It cannot be in the future.', $('#date'));
-  const fields = { goalId: draft.goalId, title, min: draft.min, win: draft.win, date: draft.date };
+  const fields = { goalId: draft.goalIds[0], goalIds: [...draft.goalIds], title, min: draft.min, win: draft.win, date: draft.date };
   if (draft.editing) {
     const e = data.entries.find(x => x.id === draft.editing);
     const before = { ...e };
@@ -441,12 +460,12 @@ function addEntry(fields) {
   const entry = { id: uid(), ts: Date.now(), ...fields };
   data.entries.push(entry); save();
   resetDraft(true); renderAll();
-  toast(`Logged ${entry.min ? fmt(entry.min) + ' ' : ''}toward ${goalById(entry.goalId).name}`, () => { data.entries = data.entries.filter(x => x.id !== entry.id); });
+  toast(`Logged ${entry.min ? fmt(entry.min) + ' ' : ''}toward ${goalNames(entry)}`, () => { data.entries = data.entries.filter(x => x.id !== entry.id); });
   if (matchMedia('(pointer:fine)').matches) $('#what').focus();
 }
 
 function startEdit(e) {
-  Object.assign(draft, { editing: e.id, goalId: e.goalId, min: e.min, win: e.win, pickedGoal: true, pickedTime: true });
+  Object.assign(draft, { editing: e.id, goalIds: [...e.goalIds], min: e.min, win: e.win, pickedGoal: true, pickedTime: true });
   $('#what').value = e.title; if (otherEl) otherEl.value = '';
   $('#win').setAttribute('aria-pressed', String(e.win));
   $('#formTitle').textContent = 'Edit entry';
@@ -471,7 +490,7 @@ $('#win').onclick = () => { draft.win = !draft.win; $('#win').setAttribute('aria
 function finishGoal() {
   if (!$('#goalName').value.trim()) return $('#goalName').focus();
   addGoal($('#goalName').value);
-  if ($('#what').value.trim() && (draft.min || draft.win)) $('#form').requestSubmit(); else $('#what').focus();
+  if (draft.goalIds.length === 1 && $('#what').value.trim() && (draft.min || draft.win)) $('#form').requestSubmit(); else $('#what').focus();
 }
 $('#goalAdd').onclick = finishGoal;
 $('#goalName').addEventListener('keydown', e => {
@@ -504,10 +523,9 @@ function toast(text, undoFn) {
 
 /* ---------- lists ---------- */
 function entryRow(e) {
-  const g = goalById(e.goalId);
   return el('li', {}, el('button', { type: 'button', class: 'item', 'aria-label': `Edit ${e.title}`, onclick: () => startEdit(e) },
-    dotFor(g),
-    el('span', { class: 'what' }, (e.win ? '★ ' : '') + e.title, el('small', { text: g.name })),
+    dotsFor(e),
+    el('span', { class: 'what' }, (e.win ? '★ ' : '') + e.title, el('small', { text: goalNames(e) })),
     el('span', { class: 'dur', text: e.min ? fmt(e.min) : '' })));
 }
 const sum = list => list.reduce((a, e) => a + e.min, 0);
@@ -534,9 +552,9 @@ function renderAgain() {
   $('#againWrap').hidden = !top.length || !!draft.editing;
   $('#againWrap').style.marginBottom = '12px';
   box.replaceChildren(...top.map(({ e }) => el('button', {
-    type: 'button', class: 'chip', title: `Log ${e.title}, ${fmt(e.min)}, toward ${goalById(e.goalId).name}`,
-    onclick: () => addEntry({ goalId: e.goalId, title: e.title, min: e.min, win: false, date: draft.date })
-  }, dotFor(goalById(e.goalId)), el('span', { text: `+ ${e.title} · ${fmt(e.min)}` }))));
+    type: 'button', class: 'chip', title: `Log ${e.title}, ${fmt(e.min)}, toward ${goalNames(e)}`,
+    onclick: () => addEntry({ goalId: e.goalId, goalIds: [...e.goalIds], title: e.title, min: e.min, win: false, date: draft.date })
+  }, dotsFor(e), el('span', { text: `+ ${e.title} · ${fmt(e.min)}` }))));
 }
 
 function renderAll() { renderTimes(); renderGoals(); renderDay(); renderAgain(); renderHistory(); map.update(); }
@@ -562,12 +580,14 @@ systemDark.addEventListener('change', () => { applyTheme(); map.paint(); });
 
 /* ---------- neuron map ----------
    You are the cell body in the middle. Each goal is a dendrite, each kind of action a branch
-   off it, and every 15 minutes grows one fibre ending in a synapse dot. */
+   off it, and every 15 minutes grows one fibre ending in a synapse dot. Branches fork and wander
+   freely; the finished shape is scaled to fit the stage. A task with several goals grows in each
+   of them, and those branches grow toward each other and end in one shared cluster of dots. */
 const map = (() => {
   const canvas = $('#map'), ctx = canvas.getContext('2d'), back = document.createElement('canvas'), bx = back.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let W = 0, H = 0, dpr = 1, colors = [], ink = '', bg = '', dark = false;
-  let fibres = [], links = [], names = [], cx = 0, cy = 0, rx = 1, ry = 1, growing = false, known = null, pulses = [], hover = null;
+  let fibres = [], names = [], cx = 0, cy = 0, rx = 1, ry = 1, growing = false, known = null, pulses = [], hover = null;
 
   /* seeded randomness so the neuron keeps its shape across refreshes */
   function rng(seed) {
@@ -588,75 +608,126 @@ const map = (() => {
     return data.entries;
   }
 
+  /* a wandering curve from the end of `path`; returns the path extended by it */
+  function reach(path, angle, len, r, n) {
+    const p = path[path.length - 1], out = path.slice(), bend = (r() - 0.5) * 0.5;
+    const at = (a, d) => [p[0] + Math.cos(a) * d, p[1] + Math.sin(a) * d];
+    bez(out, p, at(angle - bend, len * 0.35), at(angle + bend * 0.7, len * 0.7), at(angle, len), n);
+    return out;
+  }
+  /* split the leaves into ever smaller bundles, each heading its own way for its own distance */
+  function sprout(path, angle, len, leaves, r, depth, emit) {
+    if (leaves.length <= 3 || depth > 6) {
+      for (const leaf of leaves) {
+        const lr = rng(leaf.e.id + ':' + leaf.d);
+        emit(leaf, reach(path, angle + (lr() + lr() - 1) * 0.6, len * (0.55 + lr() * 0.95), lr, 9), lr);
+      }
+      return;
+    }
+    const k = leaves.length > 9 && r() < 0.45 ? 3 : 2, fork = 0.4 + r() * 0.3;
+    let from = 0;
+    for (let i = 0; i < k; i++) {
+      const to = i === k - 1 ? leaves.length : from + Math.max(1, Math.round((leaves.length - from) / (k - i) * (0.6 + r() * 0.8)));
+      const a = angle + (i / (k - 1) - 0.5) * fork + (r() - 0.5) * 0.12;
+      if (to > from) sprout(reach(path, a, len * (0.4 + r() * 0.45), r, 6), a, len * (0.76 + r() * 0.14), leaves.slice(from, to), r, depth + 1, emit);
+      from = to;
+    }
+  }
+
   function build() {
     const shown = visible(), n = data.goals.length;
     const narrow = W < 600;
     const top = narrow ? $('#head').getBoundingClientRect().height + 36 : 30, bottom = narrow ? 18 : 40, left = narrow ? 14 : 170;
-    cx = left + (W - left - 14) / 2; cy = top + (H - top - bottom) / 2;
-    rx = Math.max(60, (W - left - 14) / 2 - (narrow ? 26 : 70));
-    ry = Math.max(50, (H - top - bottom) / 2 - (narrow ? 14 : 48));
+    const aw = W - left - 14, ah = H - top - bottom;
+    rx = Math.max(60, aw / 2 - (narrow ? 26 : 70));
+    ry = Math.max(50, ah / 2 - (narrow ? 14 : 48));
     rx = Math.min(rx, ry * 1.55);
 
     let unit = 15;
-    while (unit < 240 && shown.reduce((a, e) => a + Math.max(1, Math.round(e.min / unit)), 0) > 1600) unit *= 2;
+    const dotsIn = (e, id) => Math.max(1, Math.round(share(e, id) / unit));
+    while (unit < 240 && shown.reduce((a, e) => a + e.goalIds.reduce((b, id) => b + dotsIn(e, id), 0), 0) > 1600) unit *= 2;
     $('#unit').textContent = unit === 15 ? '15 minutes' : fmt(unit);
 
-    fibres = []; links = []; names = [];
-    const labels = [];
+    fibres = []; names = [];
+    const labels = [], trunks = new Map();
+    // grow everything around (0,0) first, then fit the result to the stage
+    const stretch = Math.max(0.75, Math.min(1.5, aw / Math.max(1, ah)));
     data.goals.forEach((g, i) => {
-      const th = -0.42 + i * 2 * Math.PI / n;
+      const gr = rng(g.id);
+      const th = -0.42 + i * 2 * Math.PI / n + (gr() - 0.5) * 0.35;
       const spread = Math.min(2 * Math.PI / n * 0.9, 2.1);
-      const mine = shown.filter(e => e.goalId === g.id).sort((a, b) => a.ts - b.ts);
-      const gr = rng(g.id), hubR = 0.36 + gr() * 0.05;
-      const hub = polar(th, hubR);
-      const trunk = [[cx, cy]];
-      bez(trunk, [cx, cy], polar(th - 0.7, hubR * 0.45), polar(th - 0.12, hubR * 0.7), hub, 10);
+      const mine = shown.filter(e => e.goalIds.includes(g.id)).sort((a, b) => a.ts - b.ts);
+      const vigor = 0.88 + gr() * 0.28; // some goals reach far, some stay close
+      const trunk = reach([[0, 0]], th, (75 + gr() * 45) * vigor, gr, 12);
+      trunks.set(g.id, { path: trunk, th, g });
       const actions = new Map();
       for (const e of mine) {
+        if (e.goalIds.length > 1) continue; // grown below, together with its other goals
         const k = e.title.toLowerCase();
         if (!actions.has(k)) actions.set(k, []);
         actions.get(k).push(e);
       }
-      let a = 0;
+      let a = 0, far = trunk[trunk.length - 1], farD = 0;
       for (const [name, entries] of actions) {
         const ar = rng(g.id + name);
         const frac = (a * 0.618034 + 0.5) % 1;
-        const ath = th + (frac - 0.5) * spread * 0.8;
-        const aR = 0.58 + ar() * 0.16;
-        const node = polar(ath, aR);
-        const branch = trunk.slice();
-        bez(branch, hub, polar(th, hubR + 0.12), polar(ath - 0.05, aR - 0.12), node, 9);
-        const count = entries.reduce((s, e) => s + Math.max(1, Math.round(e.min / unit)), 0);
-        const fan = Math.min(spread * 0.6, 0.14 + Math.sqrt(count) * 0.07);
-        let prev = null;
-        for (const e of entries) {
-          const dots = Math.max(1, Math.round(e.min / unit));
-          for (let d = 0; d < dots; d++) {
-            const r = rng(e.id + ':' + d);
-            const dth = ath + (r() + r() - 1) * fan;
-            const dR = Math.min(1, aR + 0.07 + Math.pow(r(), 0.8) * 0.34);
-            const end = polar(dth, dR);
-            const j = () => (r() - 0.5) * 7;
-            const pts = branch.map((p, k) => k === 0 ? p : [p[0] + j() * 0.35, p[1] + j() * 0.35]);
-            const last = pts[pts.length - 1];
-            bez(pts, last, polar(ath + (r() - 0.5) * 0.05, aR + 0.08), polar(dth - (r() - 0.5) * 0.12, dR - 0.07), end, 9);
-            const f = { pts, end, color: g.color, e, goal: g, win: e.win && d === 0, size: 1.7 + r() * 1.1, delay: r() * 380 + d * 45, born: 0 };
-            fibres.push(f);
-            if (prev && r() < 0.75) links.push({ a: prev.end, b: end, c: node, color: g.color, f });
-            const mates = fibres.length - 2 - Math.floor(r() * 7);
-            if (mates >= 0 && fibres[mates].goal === g && r() < 0.5) links.push({ a: fibres[mates].end, b: end, c: node, color: g.color, f });
-            prev = f;
-          }
-        }
-        names.push({ text: entries[entries.length - 1].title, time: sum(entries) ? fmt(sum(entries)) : '★', x: node[0], y: node[1], min: sum(entries), color: g.color });
+        const ath = th + (frac - 0.5) * spread * 0.95;
+        // actions leave the trunk at different points along it
+        const branch = reach(trunk.slice(0, 7 + Math.floor(ar() * (trunk.length - 7))), ath, (45 + ar() * 105) * vigor, ar, 10);
+        const node = branch[branch.length - 1];
+        const leaves = [];
+        for (const e of entries) for (let d = 0, c = dotsIn(e, g.id); d < c; d++) leaves.push({ e, d });
+        sprout(branch, ath, (50 + Math.sqrt(leaves.length) * 9) * vigor * (0.85 + ar() * 0.35), leaves, ar, 0, ({ e, d }, pts, r) => {
+          const end = pts[pts.length - 1];
+          const f = { pts, end, color: g.color, e, goal: g, win: e.win && d === 0 && g.id === e.goalIds[0], size: 1.7 + r() * 1.1, delay: r() * 380 + d * 45, born: 0 };
+          fibres.push(f);
+          const dist = Math.hypot(end[0], end[1]);
+          if (dist > farD) { farD = dist; far = end; }
+        });
+        names.push({ text: entries[entries.length - 1].title, time: sumFor(entries, g.id) ? fmt(sumFor(entries, g.id)) : '★', p: node, min: sumFor(entries, g.id), color: g.color });
         a++;
       }
-      if (!mine.length) { // a bud: the goal exists but has nothing in this range
-        const pts = trunk.slice(); fibres.push({ pts, end: hub, color: g.color, e: null, goal: g, size: 3, delay: 0, born: 0 });
-      }
-      const lp = polar(th, mine.length ? 1.13 : 0.55);
-      labels.push({ g, x: lp[0], y: lp[1], min: sum(mine) });
+      if (!mine.length) fibres.push({ pts: trunk, end: trunk[trunk.length - 1], color: g.color, e: null, goal: g, size: 3, delay: 0, born: 0 }); // a bud
+      labels.push({ g, p: far, th, min: sumFor(mine, g.id), empty: !mine.length });
     });
+
+    // a task with several goals: each goal sends a branch to a meeting place between them
+    for (const e of shown) {
+      if (e.goalIds.length < 2) continue;
+      const from = e.goalIds.map(id => trunks.get(id)), er = rng('meet:' + e.title.toLowerCase());
+      let vx = 0, vy = 0;
+      for (const t of from) { vx += Math.cos(t.th); vy += Math.sin(t.th); }
+      const out = Math.hypot(vx, vy) > 0.35 ? Math.atan2(vy, vx) : from[0].th + Math.PI / 2;
+      const R = 175 + er() * 55, M = [Math.cos(out) * R, Math.sin(out) * R];
+      for (const t of from) {
+        const p = t.path[7 + Math.floor(er() * 4)], gap = Math.hypot(M[0] - p[0], M[1] - p[1]);
+        const stop = [p[0] + (M[0] - p[0]) * 0.78, p[1] + (M[1] - p[1]) * 0.78], branch = t.path.slice(0, t.path.indexOf(p) + 1);
+        bez(branch, p, [p[0] + Math.cos(t.th) * gap * 0.38, p[1] + Math.sin(t.th) * gap * 0.38],
+          [stop[0] - Math.cos(out) * gap * 0.3, stop[1] - Math.sin(out) * gap * 0.3], stop, 18);
+        const leaves = Array.from({ length: dotsIn(e, t.g.id) }, (_, d) => ({ e, d }));
+        sprout(branch, Math.atan2(M[1] - stop[1], M[0] - stop[0]), gap * 0.22 + 12, leaves, rng(e.id + t.g.id), 0, ({ d }, pts, r) => {
+          fibres.push({ pts, end: pts[pts.length - 1], color: t.g.color, e, goal: t.g, win: e.win && d === 0 && t.g.id === e.goalIds[0], size: 1.7 + r() * 1.1, delay: r() * 380 + d * 45, born: 0 });
+        });
+      }
+    }
+
+    let x0 = -30, x1 = 30, y0 = -30, y1 = 30;
+    for (const f of fibres) for (const p of f.pts) {
+      p[0] = p[0] || 0;
+      x0 = Math.min(x0, p[0] * stretch); x1 = Math.max(x1, p[0] * stretch); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
+    }
+    const mx = narrow ? 22 : 75, my = narrow ? 18 : 52;
+    const s = Math.min(1.6, Math.max(40, aw - mx * 2) / (x1 - x0), Math.max(40, ah - my * 2) / (y1 - y0));
+    cx = left + aw / 2 - (x0 + x1) / 2 * s; cy = top + ah / 2 - (y0 + y1) / 2 * s;
+    const place = p => [cx + p[0] * stretch * s, cy + p[1] * s];
+    // bundles share their early points, so build new arrays and never transform in place
+    for (const f of fibres) { f.pts = f.pts.map(place); f.end = f.pts[f.pts.length - 1]; }
+    for (const nm of names) [nm.x, nm.y] = place(nm.p);
+    for (const l of labels) {
+      const [x, y] = place(l.p), d = Math.hypot(x - cx, y - cy) || 1, out = l.empty ? 30 : 34;
+      l.x = x + (x - cx) / d * out; l.y = y + (y - cy) / d * out;
+    }
+
     placeLabels(labels, top);
   }
 
@@ -670,9 +741,9 @@ const map = (() => {
     const size = W < 600 ? 10 : 12;
     bx.font = `${size}px "Avenir Next", Avenir, system-ui, sans-serif`;
     bx.textBaseline = 'middle'; bx.textAlign = 'left';
-    // a phone only has room for the biggest action of each goal
+    // only the biggest action of each goal is named; the rest show on hover
     const sorted = [...names].sort((a, b) => b.min - a.min);
-    for (const n of W < 600 ? sorted.filter((n, i) => sorted.findIndex(x => x.color === n.color) === i) : sorted) {
+    for (const n of sorted.filter((n, i) => sorted.findIndex(x => x.color === n.color) === i)) {
       let text = n.text.length > 22 ? n.text.slice(0, 21) + '…' : n.text;
       text += '  ' + n.time;
       const w = bx.measureText(text).width + 12, h = size + 8;
@@ -694,7 +765,7 @@ const map = (() => {
     const box = $('#labels');
     const nodes = labels.map(l => el('button', { type: 'button', class: 'node', style: `--g:${colorVar(l.g)}`, 'aria-label': `${l.g.name}, ${fmt(l.min)}. Show its history.`, onclick: () => showGoal(l.g.id) },
       el('b', { text: l.g.name }), el('span', { text: fmt(l.min) })));
-    labels.forEach((l, i) => { if (!l.min && visible().some(e => e.goalId === l.g.id)) nodes[i].lastChild.textContent = '★'; });
+    labels.forEach((l, i) => { if (!l.min && visible().some(e => e.goalIds.includes(l.g.id))) nodes[i].lastChild.textContent = '★'; });
     box.replaceChildren(...nodes);
     const head = $('#head').getBoundingClientRect(), stage = $('#stage').getBoundingClientRect(), tools = $('#tools').getBoundingClientRect();
     const blocks = [head, tools].map(r => ({ l: r.left - stage.left, r: r.right - stage.left, t: r.top - stage.top, b: r.bottom - stage.top }));
@@ -749,14 +820,6 @@ const map = (() => {
   function paintBack() {
     bx.setTransform(dpr, 0, 0, dpr, 0, 0); bx.clearRect(0, 0, W, H);
     bx.lineCap = 'round';
-    bx.lineWidth = 0.6;
-    for (const l of links) {
-      if (l.f.born) continue;
-      bx.strokeStyle = colors[l.color]; bx.globalAlpha = dark ? 0.14 : 0.24;
-      bx.beginPath(); bx.moveTo(l.a[0], l.a[1]);
-      bx.quadraticCurveTo((l.a[0] + l.b[0]) * 0.35 + l.c[0] * 0.3, (l.a[1] + l.b[1]) * 0.35 + l.c[1] * 0.3, l.b[0], l.b[1]);
-      bx.stroke();
-    }
     for (const f of fibres) if (!f.born) fibre(bx, f, 1);
     for (const f of fibres) if (!f.born) synapse(bx, f, 1);
     paintNames();
@@ -817,13 +880,18 @@ const map = (() => {
     const breathe = calm.matches ? 0 : Math.sin(now / 900) * 1.2;
     ctx.globalAlpha = 0.12; ctx.fillStyle = ink; disc(ctx, cx, cy, 15 + breathe);
     ctx.globalAlpha = 1; disc(ctx, cx, cy, 6);
-    if (hover) { ctx.strokeStyle = ink; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.9; stroke(ctx, hover.pts, 1); synapse(ctx, hover, 1.7); }
+    if (hover) {
+      for (const f of fibres) if (f.e && f.e.id === hover.e.id) {
+        ctx.strokeStyle = ink; ctx.lineWidth = f === hover ? 1.4 : 0.8; ctx.globalAlpha = f === hover ? 0.9 : 0.5;
+        stroke(ctx, f.pts, 1); synapse(ctx, f, f === hover ? 1.7 : 1.3);
+      }
+    }
     ctx.globalAlpha = 1;
   }
   function loop(now) { frame(now); requestAnimationFrame(loop); }
 
   function header() {
-    const shown = visible(), goals = new Set(shown.map(e => e.goalId)).size;
+    const shown = visible(), goals = new Set(shown.flatMap(e => e.goalIds)).size;
     const wins = shown.filter(e => e.win).length;
     $('#total').textContent = fmt(sum(shown));
     $('#sub').textContent = shown.length ? `toward ${goals} ${goals === 1 ? 'goal' : 'goals'}${wins ? ` · ★ ${wins}` : ''}` : 'nothing logged here yet';
@@ -898,19 +966,20 @@ function renderHistory() {
   if (!viewing) return;
   const g = viewing === '*' ? null : goalById(viewing);
   if (viewing !== '*' && !g) { openHistory(null); return; }
-  const mine = data.entries.filter(e => !g || e.goalId === g.id).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  const mine = data.entries.filter(e => !g || e.goalIds.includes(g.id)).sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
   const wins = mine.filter(e => e.win).length;
+  const total = list => g ? sumFor(list, g.id) : sum(list);
   const kids = [
     el('button', { type: 'button', class: 'link', text: '← Back to logging', onclick: () => openHistory(null) }),
     el('h2', { text: g ? g.name : 'All history' }),
-    el('p', { class: 'sub', text: `${fmt(sum(mine))} · ${mine.length} ${mine.length === 1 ? 'entry' : 'entries'}${wins ? ` · ★ ${wins}` : ''}` })
+    el('p', { class: 'sub', text: `${fmt(total(mine))} · ${mine.length} ${mine.length === 1 ? 'entry' : 'entries'}${wins ? ` · ★ ${wins}` : ''}` })
   ];
   if (g) {
     kids.push(el('button', { type: 'button', class: 'primary', text: 'Log something toward this', onclick: () => {
-      openHistory(null); draft.goalId = g.id; draft.pickedGoal = true; renderGoals(); $('#what').focus();
+      openHistory(null); draft.goalIds = [g.id]; draft.pickedGoal = true; renderGoals(); $('#what').focus();
     } }));
     const acts = new Map();
-    for (const e of mine) { const k = e.title.toLowerCase(); const a = acts.get(k) || { title: e.title, min: 0 }; a.min += e.min; acts.set(k, a); }
+    for (const e of mine) { const k = e.title.toLowerCase(); const a = acts.get(k) || { title: e.title, min: 0 }; a.min += share(e, g.id); acts.set(k, a); }
     const top = [...acts.values()].sort((a, b) => b.min - a.min).slice(0, 6);
     if (top.length) kids.push(el('span', { class: 'label', text: 'Where the time went' }), ...top.map(a => el('div', { class: 'meter', style: `--g:${colorVar(g)};--w:${top[0].min ? a.min / top[0].min * 100 : 0}%` },
       el('span', { text: a.title }), el('span', { text: a.min ? fmt(a.min) : '★' }), el('i'))));
@@ -920,11 +989,12 @@ function renderHistory() {
     if (e.date !== day) {
       day = e.date;
       list = el('ul');
-      kids.push(el('h3', {}, el('span', { text: dayLabel(day) }), el('span', { text: fmt(sum(mine.filter(x => x.date === day))) })), list);
+      kids.push(el('h3', {}, el('span', { text: dayLabel(day) }), el('span', { text: fmt(total(mine.filter(x => x.date === day))) })), list);
     }
     const row = entryRow(e);
     row.firstChild.onclick = () => { openHistory(null); startEdit(e); };
-    if (g) row.querySelector('small').remove();
+    if (g && e.goalIds.length === 1) row.querySelector('small').remove();
+    else if (g && e.min) row.querySelector('.dur').textContent = `${fmt(share(e, g.id))} of ${fmt(e.min)}`;
     list.append(row);
   }
   if (!mine.length) kids.push(el('p', { class: 'empty', text: 'Nothing here yet.' }));
@@ -940,9 +1010,12 @@ function renderHistory() {
     name.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } };
     const del = el('button', { type: 'button', class: 'link', style: 'color:var(--danger);margin-top:12px', text: 'Delete this goal' });
     del.onclick = () => {
-      if (!armed) { armed = true; del.textContent = `Click again to delete the goal and its ${mine.length} ${mine.length === 1 ? 'entry' : 'entries'}`; return; }
+      if (!armed) {
+        const only = mine.filter(e => e.goalIds.length === 1).length, kept = mine.length - only;
+        armed = true; del.textContent = `Click again to delete the goal and its ${only} ${only === 1 ? 'entry' : 'entries'}` + (kept ? ` (${kept} shared with other goals will stay there)` : ''); return;
+      }
       const backup = { goals: data.goals.slice(), entries: data.entries.slice() };
-      data.goals = data.goals.filter(x => x.id !== g.id); data.entries = data.entries.filter(x => x.goalId !== g.id);
+      data.goals = data.goals.filter(x => x.id !== g.id); data.entries = data.entries.map(x => { const goalIds = x.goalIds.filter(id => id !== g.id); return goalIds.length === x.goalIds.length ? x : { ...x, goalId: goalIds[0], goalIds }; }).filter(x => x.goalIds.length);
       save(); openHistory(null); resetDraft(true); renderAll();
       toast('Goal deleted', () => { data.goals = backup.goals; data.entries = backup.entries; });
     };
@@ -975,7 +1048,7 @@ async function restore(file) {
     if (same) remap.set(g.id, same.id); else { data.goals.push(g); remap.set(g.id, g.id); }
   }
   const have = new Set(data.entries.map(e => e.id));
-  const added = incoming.entries.filter(e => !have.has(e.id)).map(e => ({ ...e, goalId: remap.get(e.goalId) }));
+  const added = incoming.entries.filter(e => !have.has(e.id)).map(e => { const goalIds = [...new Set(e.goalIds.map(id => remap.get(id)))]; return { ...e, goalId: goalIds[0], goalIds }; });
   data.entries.push(...added); save(); renderAll();
   toast(`Restored ${added.length} ${added.length === 1 ? 'entry' : 'entries'}`, () => { data.goals = before.goals; data.entries = before.entries; });
 }
@@ -998,7 +1071,7 @@ $('#allHistory').onclick = () => openHistory('*');
     for (const d = asDate(last); out.length <= span && iso(d) >= first; d.setDate(d.getDate() - 1)) out.unshift(iso(d));
     return out;
   }
-  const unitsOn = d => data.goals.map(g => Math.ceil(sum(data.entries.filter(e => e.date === d && e.goalId === g.id)) / UNIT));
+  const unitsOn = d => data.goals.map(g => Math.ceil(sumFor(data.entries.filter(e => e.date === d), g.id) / UNIT));
 
   function layout() {
     const stage = $('#stage').getBoundingClientRect(), W = stage.width, H = stage.height, narrow = W < 600;
@@ -1057,12 +1130,12 @@ $('#allHistory').onclick = () => openHistory('*');
 
     const d = asDate(date);
     $('#clock').textContent = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    const minutes = data.goals.map(g => sum(data.entries.filter(e => e.date === date && e.goalId === g.id)));
+    const minutes = data.goals.map(g => sumFor(data.entries.filter(e => e.date === date), g.id));
     const all = minutes.reduce((a, b) => a + b, 0);
     nodes.forEach((node, g) => { node.lastChild.textContent = minutes[g] ? `${Math.round(minutes[g] / all * 100)}% · ${fmt(minutes[g])}` : '0%'; });
     const entries = data.entries.filter(e => e.date === date);
     $('#dayStory').replaceChildren(el('li', { text: all ? `${fmt(all)} logged` : entries.length ? 'A day of wins' : 'A quiet day' }),
-      ...entries.slice(0, 8).map(e => el('li', {}, el('i', { class: 'dot', style: `--g:${colorVar(goalById(e.goalId))};display:inline-block;margin-right:7px;width:8px;height:8px` }), `${e.win ? '★ ' : ''}${e.title}${e.min ? ' · ' + fmt(e.min) : ''}`)),
+      ...entries.slice(0, 8).map(e => el('li', {}, ...goalsOf(e).map(g => el('i', { class: 'dot', style: `--g:${colorVar(g)};display:inline-block;margin-right:4px;width:8px;height:8px` })), ' ', `${e.win ? '★ ' : ''}${e.title}${e.min ? ' · ' + fmt(e.min) : ''}`)),
       el('li', { text: `Day ${i + 1} of ${days.length} · 1 dot = ${scale < 1 ? 'about ' + fmt(Math.round(UNIT / scale)) : `${UNIT} minutes`}` }));
   }
 

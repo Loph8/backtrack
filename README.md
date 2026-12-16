@@ -1,6 +1,6 @@
 # backtrack
 
-Track where your time goes and which goal it moves forward. Your goals are drawn as a neuron: each goal is a branch, each kind of action a twig, and every 15 minutes grows a dot. Replay shows your days as dots flowing into your goals.
+Track where your time goes and which goal it moves forward. Your goals are drawn as a neuron: each goal is a branch, each kind of action a twig, and every 15 minutes grows a dot. A task can count toward several goals: its time is split between them and their branches are connected. Replay shows your days as dots flowing into your goals.
 
 Live: https://www.sophiali.us/backtrack
 
